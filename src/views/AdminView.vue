@@ -17,6 +17,7 @@ import AdminSwitch from '../components/AdminSwitch.vue'
 import AdminSaveStatus from '../components/AdminSaveStatus.vue'
 import AdminCalendarStatChips from '../components/AdminCalendarStatChips.vue'
 import AdminCalendarLocationLegend from '../components/AdminCalendarLocationLegend.vue'
+import AdminBookingDaySchedulePanel from '../components/AdminBookingDaySchedulePanel.vue'
 import { useAutoSaveField } from '../composables/useAutoSaveField'
 import { createSerialQueue } from '../utils/serialQueue'
 import { usePushNotifications } from '../composables/usePushNotifications'
@@ -288,6 +289,8 @@ const lineWebhookUrlHint = computed(() => {
   return `${base}${lineWebhookPath.value}`
 })
 const isSuperAdmin = computed(() => auth.isSuperAdmin)
+/** สาขาหลัก — ปฏิทินคิวรวมเปิด/ปิดวัน + เวลาจองในหน้าเดียว */
+const isMainShop = computed(() => shopSlug.value === 'default')
 const canManageShopAdmins = computed(() => isSuperAdmin.value || shopSlug.value !== 'default')
 const staffAddBtnLabel = computed(() => {
   const label = uiSettingsStore.get('ui_admin_add_staff_btn', 'เพิ่มแอดมิน')
@@ -1910,6 +1913,9 @@ const selectedDayStaffClosed = computed(() => (
   Boolean(dayHoursStaffId.value) && closureOnDate(selectedDayHoursDate.value, { staffOnly: true })
 ))
 const selectedDayClosed = computed(() => selectedDayShopClosed.value || selectedDayStaffClosed.value)
+const canToggleSelectedDayClosure = computed(
+  () => !dayHoursStaffId.value || !selectedDayShopClosed.value
+)
 
 const dayHoursEmptyHint = computed(() => {
   if (selectedDayShopClosed.value) return 'วันนี้ทั้งร้านไม่รับคิว'
@@ -2664,6 +2670,7 @@ function shiftBookingMonth(delta) {
   const [y, m] = bookingMonth.value.split('-').map(Number)
   const d = new Date(y, m - 1 + delta, 1)
   bookingMonth.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  if (isMainShop.value) dayHoursMonth.value = bookingMonth.value
   loadBookingCalendarSummary()
 }
 
@@ -2676,7 +2683,13 @@ async function loadBookingCalendarSummary() {
   try {
     const params = { month: bookingMonth.value }
     if (bookingQueueStaffId.value) params.staff_id = bookingQueueStaffId.value
-    const { data } = await api.get('/api/admin/bookings/calendar-summary', { params })
+    const tasks = [api.get('/api/admin/bookings/calendar-summary', { params })]
+    if (isMainShop.value) {
+      dayHoursMonth.value = bookingMonth.value
+      tasks.push(loadDayHoursMonth())
+    }
+    const [summaryRes] = await Promise.all(tasks)
+    const data = summaryRes.data
     const map = {}
     for (const row of data?.days || data || []) map[row.date] = row
     bookingDaySummary.value = map
@@ -2688,16 +2701,28 @@ async function loadBookingCalendarSummary() {
   }
 }
 
-function openBookingDay(iso) {
+async function openBookingDay(iso) {
   selectedBookingDate.value = iso
   date.value = iso
   status.value = ''
   loadBookings()
+  if (isMainShop.value) {
+    selectedDayHoursDate.value = iso
+    closeDayHourForm()
+    await loadDayHoursForDate(iso)
+  }
 }
 
 function closeBookingDay() {
   selectedBookingDate.value = ''
   bookings.value = []
+  if (isMainShop.value) {
+    closeDayHoursDate()
+  }
+}
+
+async function onBookingDayHoursStaffChange() {
+  await onDayHoursStaffChange()
 }
 
 async function reloadBookingViews({ silent = false } = {}) {
@@ -5636,7 +5661,8 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <template v-if="!selectedBookingDate">
         <div class="admin-section-head">
           <h3>จัดการคิวตามวัน</h3>
-          <p class="muted">กดวันที่เพื่อดูคิว</p>
+          <p v-if="isMainShop" class="muted">กดวันที่เพื่อดูคิว · เพิ่ม/แก้/จบคิว · เปิดปิดวันจอง และตั้งเวลาจองในหน้าเดียว</p>
+          <p v-else class="muted">กดวันที่เพื่อดูคิว</p>
         </div>
 
         <div class="service-cal-nav">
@@ -5664,14 +5690,19 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
                 empty: !cell,
                 today: cell?.isToday && !bookingDayColor(cell.iso),
                 'has-bookings': cell && bookingDayHasBookings(cell.iso) && !bookingDayColor(cell.iso),
+                'is-closed': isMainShop && cell && dayHoursDayClosed(cell.iso),
               }"
               :style="cell ? bookingDayStyle(cell.iso) : undefined"
               :disabled="!cell"
               @click="cell && openBookingDay(cell.iso)"
             >
               <span v-if="cell" class="service-cal-num">{{ cell.day }}</span>
+              <span
+                v-if="isMainShop && cell && dayHoursDayClosed(cell.iso)"
+                class="day-hours-cal-badge closed"
+              >ปิด</span>
               <AdminCalendarStatChips
-                v-if="cell && bookingDayHasBookings(cell.iso)"
+                v-if="cell && bookingDayHasBookings(cell.iso) && !(isMainShop && dayHoursDayClosed(cell.iso))"
                 :items="bookingDayChipItems(cell.iso)"
               />
             </button>
@@ -5682,6 +5713,10 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <AdminCalendarStatChips legend :items="bookingMonthLegendItems" />
           <span class="booking-cal-legend-total">
             รวม {{ bookingMonthPaidTotal + bookingMonthUnpaidTotal + bookingMonthCancelledTotal }} คิว
+          </span>
+          <span v-if="isMainShop" class="booking-cal-legend-closed">
+            <span class="day-hours-cal-badge closed inline">ปิด</span>
+            วันไม่รับคิว
           </span>
         </div>
         <AdminCalendarLocationLegend />
@@ -5703,16 +5738,70 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <div>
             <h3>คิววันที่ {{ formatServiceDateLabel(selectedBookingDate) }}</h3>
             <p class="muted">
+              <template v-if="isMainShop && selectedDayClosed">ไม่รับคิว · </template>
               {{ CALENDAR_PAID_LABEL }} {{ bookingDayStats(selectedBookingDate).paid_count }} ·
               {{ BOOKING_STATUS.awaiting_payment.label }} {{ bookingDayStats(selectedBookingDate).unpaid_count }} ·
-              {{ BOOKING_STATUS.cancelled.label }} {{ bookingDayStats(selectedBookingDate).cancelled_count }} 
-             
+              {{ BOOKING_STATUS.cancelled.label }} {{ bookingDayStats(selectedBookingDate).cancelled_count }}
             </p>
           </div>
           <button type="button" class="btn primary booking-add-btn" @click="openBookingAdd">
             เพิ่มคิว
           </button>
         </div>
+
+      <div
+        v-if="isMainShop"
+        class="booking-day-ops"
+      >
+        <label
+          v-if="shopFeaturesStore.staffEnabled && dayHoursStaffList.length"
+          class="admin-label-grow"
+          style="display:block;max-width:280px;margin-bottom:12px"
+        >
+          ตั้งเวลาให้
+          <select v-model="dayHoursStaffId" class="admin-input" @change="onBookingDayHoursStaffChange">
+            <option value="">ทั้งร้าน</option>
+            <option v-for="staff in dayHoursStaffList" :key="`bk-dh-${staff.id}`" :value="staff.id">
+              {{ staff.name }}
+            </option>
+          </select>
+        </label>
+        <AdminBookingDaySchedulePanel
+          compact
+          :hours="dayHoursForSelectedDate"
+          :empty-hint="dayHoursEmptyHint"
+          :staff-scoped="!!dayHoursStaffId"
+          :shop-closed="selectedDayShopClosed"
+          :day-closed="selectedDayClosed"
+          :form-open="dayHourFormOpen"
+          :editing-id="dayHourEditingId"
+          :can-add-more="dayHourCanAddMore"
+          :can-toggle-closure="canToggleSelectedDayClosure"
+          :closure-saving="dayClosureSaving"
+          :generating="dayHourGenerating"
+          :saving="dayHourSaving"
+          :start-hour="dayHourStartH"
+          :start-minute="dayHourStartM"
+          :end-hour="dayHourEndH"
+          :end-minute="dayHourEndM"
+          :start-hour-options="dayHourAvailableStartHours"
+          :start-minute-options="dayHourAvailableStartMinutes"
+          :end-hour-options="dayHourEndHourOptions"
+          :end-minute-options="dayHourEndMinuteOptions"
+          :format-range="formatDayHourRange"
+          @update:start-hour="dayHourStartH = $event"
+          @update:start-minute="dayHourStartM = $event"
+          @update:end-hour="dayHourEndH = $event"
+          @update:end-minute="dayHourEndM = $event"
+          @toggle-closure="toggleSelectedDayClosure"
+          @generate-full-day="generateFullDayHours"
+          @open-add="openDayHourForm"
+          @edit="openDayHourEdit"
+          @remove="removeDayHourEntry"
+          @save="saveDayHourEntry"
+          @cancel-form="closeDayHourForm"
+        />
+      </div>
 
       <div class="admin-filter-row">
         <label class="admin-filter-item">
@@ -7488,109 +7577,40 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
                   </div>
                 </div>
 
-                <div v-if="selectedDayShopClosed && dayHoursStaffId" class="state-card">
-                  <i class="ti ti-calendar-off state-card-icon" aria-hidden="true"></i>
-                  <p class="state-card-title">ทั้งร้านปิดไม่รับคิววันนี้</p>
-                  <p class="muted">สลับไปที่ทั้งร้าน แล้วกดเปิดรับคิว ถ้าต้องการให้วันนี้รับคิวอีกครั้ง</p>
-                </div>
-                <div v-else-if="selectedDayClosed" class="state-card">
-                  <i class="ti ti-calendar-off state-card-icon" aria-hidden="true"></i>
-                  <p class="state-card-title">{{ dayHoursStaffId ? 'ช่างคนนี้ไม่รับคิววันนี้' : 'ทั้งร้านไม่รับคิววันนี้' }}</p>
-                  <p class="muted">ช่วงเวลาที่ตั้งไว้ยังอยู่ พอกดเปิดรับคิวจะกลับมาใช้ได้</p>
-                </div>
-                <div v-else-if="dayHoursForSelectedDate.length === 0" class="state-card">
-                  <i class="ti ti-clock state-card-icon" aria-hidden="true"></i>
-                  <p class="state-card-title">ยังไม่ตั้งเวลาเฉพาะวัน</p>
-                  <p class="muted">{{ dayHoursEmptyHint }}</p>
-                </div>
-                <div v-for="item in dayHoursForSelectedDate" :key="item.id" class="admin-item">
-                  <div>
-                    <strong>{{ formatDayHourRange(item) }}</strong>
-                  </div>
-                  <div class="row">
-                    <button type="button" class="btn" @click="openDayHourEdit(item)">แก้ไข</button>
-                    <button type="button" class="btn danger" @click="removeDayHourEntry(item.id)">ลบ</button>
-                  </div>
-                </div>
-
-                <div v-if="dayHourFormOpen && !dayHourEditingId" class="day-hour-form card-inner">
-                  <h4>เพิ่มช่วงเวลา</h4>
-                  <div class="admin-form-grid admin-option-grid">
-        <label>
-                      เริ่ม (ชม.)
-                      <select v-model.number="dayHourStartH" class="admin-input">
-                        <option v-for="h in dayHourAvailableStartHours" :key="`sh-${h}`" :value="h">
-                          {{ String(h).padStart(2, '0') }}
-                        </option>
-                      </select>
-                    </label>
-                    <label>
-                      เริ่ม (นาที)
-                      <select v-model.number="dayHourStartM" class="admin-input">
-                        <option v-for="m in dayHourAvailableStartMinutes" :key="`sm-${m}`" :value="m">
-                          {{ String(m).padStart(2, '0') }}
-                        </option>
-                      </select>
-                    </label>
-                    <label>
-                      สิ้นสุด (ชม.)
-                      <select v-model.number="dayHourEndH" class="admin-input">
-                        <option v-for="h in dayHourEndHourOptions" :key="`eh-${h}`" :value="h">
-                          {{ String(h).padStart(2, '0') }}
-                        </option>
-                      </select>
-                    </label>
-                    <label>
-                      สิ้นสุด (นาที)
-                      <select v-model.number="dayHourEndM" class="admin-input">
-                        <option v-for="m in dayHourEndMinuteOptions" :key="`em-${m}`" :value="m">
-                          {{ String(m).padStart(2, '0') }}
-                        </option>
-                      </select>
-        </label>
-                  </div>
-                  <div class="admin-form-row">
-                    <button type="button" class="btn primary admin-action-btn" :disabled="dayHourSaving" @click="saveDayHourEntry">
-                      {{ dayHourSaving ? 'กำลังบันทึก...' : 'บันทึก' }}
-                    </button>
-                    <button type="button" class="btn admin-action-btn" @click="closeDayHourForm">ยกเลิก</button>
-                  </div>
-      </div>
-
-                <div v-if="!dayHourFormOpen || dayHourEditingId" class="day-hour-actions">
-                  <button
-                    v-if="!dayHoursStaffId || !selectedDayShopClosed"
-                    type="button"
-                    class="btn danger day-hour-add-btn"
-                    :disabled="dayClosureSaving"
-                    @click="toggleSelectedDayClosure"
-                  >
-                    <i class="ti ti-calendar-off" aria-hidden="true"></i>
-                    {{ dayClosureSaving ? 'กำลังบันทึก...' : (selectedDayClosed ? 'เปิดรับคิวอีกครั้ง' : 'ปิดไม่รับคิววันนี้') }}
-                  </button>
-                  <button
-                    v-if="!selectedDayClosed"
-                    type="button"
-                    class="btn primary day-hour-add-btn"
-                    :disabled="dayHourGenerating"
-                    @click="generateFullDayHours"
-                  >
-                    <i class="ti ti-calendar-plus" aria-hidden="true"></i>
-                    {{ dayHourGenerating ? 'กำลังสร้าง...' : 'เพิ่มเวลาทั้งวัน' }}
-                  </button>
-                  <button
-                    v-if="dayHourCanAddMore && !selectedDayClosed"
-                    type="button"
-                    class="btn primary day-hour-add-btn day-hour-add-btn-secondary"
-                    @click="openDayHourForm"
-                  >
-                    <i class="ti ti-plus" aria-hidden="true"></i>
-                    เพิ่มช่วงเวลา
-                  </button>
-                  <p v-if="!dayHourCanAddMore && dayHoursForSelectedDate.length" class="muted day-hour-full-note">
-                    ครบช่วงเวลาในวันนี้แล้ว (ถึง 23:59)
-                  </p>
-                </div>
+                <AdminBookingDaySchedulePanel
+                  :hours="dayHoursForSelectedDate"
+                  :empty-hint="dayHoursEmptyHint"
+                  :staff-scoped="!!dayHoursStaffId"
+                  :shop-closed="selectedDayShopClosed"
+                  :day-closed="selectedDayClosed"
+                  :form-open="dayHourFormOpen"
+                  :editing-id="dayHourEditingId"
+                  :can-add-more="dayHourCanAddMore"
+                  :can-toggle-closure="canToggleSelectedDayClosure"
+                  :closure-saving="dayClosureSaving"
+                  :generating="dayHourGenerating"
+                  :saving="dayHourSaving"
+                  :start-hour="dayHourStartH"
+                  :start-minute="dayHourStartM"
+                  :end-hour="dayHourEndH"
+                  :end-minute="dayHourEndM"
+                  :start-hour-options="dayHourAvailableStartHours"
+                  :start-minute-options="dayHourAvailableStartMinutes"
+                  :end-hour-options="dayHourEndHourOptions"
+                  :end-minute-options="dayHourEndMinuteOptions"
+                  :format-range="formatDayHourRange"
+                  @update:start-hour="dayHourStartH = $event"
+                  @update:start-minute="dayHourStartM = $event"
+                  @update:end-hour="dayHourEndH = $event"
+                  @update:end-minute="dayHourEndM = $event"
+                  @toggle-closure="toggleSelectedDayClosure"
+                  @generate-full-day="generateFullDayHours"
+                  @open-add="openDayHourForm"
+                  @edit="openDayHourEdit"
+                  @remove="removeDayHourEntry"
+                  @save="saveDayHourEntry"
+                  @cancel-form="closeDayHourForm"
+                />
               </template>
             </div>
 
@@ -10147,7 +10167,8 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   background: var(--color-primary-light);
 }
 
-.day-hours-cal-day.is-closed {
+.day-hours-cal-day.is-closed,
+.booking-cal-day.is-closed {
   background: color-mix(in srgb, var(--color-danger, #b42318) 10%, var(--color-surface-elevated));
   border-color: color-mix(in srgb, var(--color-danger, #b42318) 35%, var(--color-border));
 }
@@ -10162,6 +10183,25 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
 .day-hours-cal-badge.closed {
   color: var(--color-danger, #b42318);
+}
+
+.day-hours-cal-badge.inline {
+  display: inline;
+  margin-top: 0;
+  margin-right: 4px;
+}
+
+.booking-day-ops {
+  margin: 0 0 16px;
+}
+
+.booking-cal-legend-closed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--space-2, 8px);
+  font-size: var(--text-caption, 12px);
+  color: var(--color-text-secondary);
 }
 
 .queue-staff-filter {
