@@ -18,6 +18,7 @@ import AdminSaveStatus from '../components/AdminSaveStatus.vue'
 import AdminCalendarStatChips from '../components/AdminCalendarStatChips.vue'
 import AdminCalendarLocationLegend from '../components/AdminCalendarLocationLegend.vue'
 import AdminBookingDaySchedulePanel from '../components/AdminBookingDaySchedulePanel.vue'
+import AdminNailBookingCalendar from '../components/AdminNailBookingCalendar.vue'
 import { useAutoSaveField } from '../composables/useAutoSaveField'
 import { createSerialQueue } from '../utils/serialQueue'
 import { usePushNotifications } from '../composables/usePushNotifications'
@@ -824,6 +825,7 @@ function queueBookingUserSearch(target) {
 
 const adminTabs = [
   { key: 'bookings', label: 'จัดการคิว', icon: 'ti-calendar' },
+  { key: 'calendar', label: 'ปฏิทินจอง', icon: 'ti-layout-board', mainShopOnly: true },
   { key: 'revenue', label: 'สรุปยอด', icon: 'ti-report-money' },
   { key: 'services', label: 'บริการ', icon: 'ti-list-check' },
   { key: 'staff', label: 'ช่าง', icon: 'ti-users' },
@@ -846,12 +848,52 @@ const visibleAdminTabs = computed(() =>
     if (tab.superAdminOnly && !(isSuperAdmin.value && shopSlug.value === 'default')) {
       return false
     }
+    if (tab.mainShopOnly && !isMainShop.value) return false
     if (tab.key === 'renewal' && !showRenewalTab.value) return false
     if (tab.key === 'features') return isSuperAdmin.value && shopSlug.value === 'default'
     if (tab.key === 'staff' && !shopFeaturesStore.staffEnabled) return false
     return shopFeaturesStore.tabEnabled(tab.key)
   })
 )
+
+const nailCalendarRef = ref(null)
+
+async function onNailCalendarAddBooking({ date, staffId, startHour } = {}) {
+  if (!date) return
+  selectedBookingDate.value = date
+  nailCalendarRef.value?.closeDrawer?.()
+  await openBookingAdd()
+  if (staffId) {
+    bookingAddStaffId.value = staffId
+    await onBookingAddStaffChange()
+  }
+  if (startHour != null && Number.isFinite(Number(startHour))) {
+    const hour = Number(startHour)
+    const match = bookingAddHourOptions.value.find((opt) => {
+      const slot = parseSlotKey(opt.key)
+      return slot && Number(slot.startHour) === hour
+    })
+    if (match) bookingAddSlotKey.value = match.key
+  }
+}
+
+function onNailCalendarEditBooking(item) {
+  nailCalendarRef.value?.closeDrawer?.()
+  editBooking(item)
+}
+
+async function onNailCalendarCompleteBooking(item) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await markDone(item)
+  nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarChanged() {
+  await Promise.all([
+    loadBookingCalendarSummary(),
+    nailCalendarRef.value?.reload?.(),
+  ])
+}
 
 const settingsSections = [
   { key: 'deposit', id: 'settings-deposit', label: 'มัดจำ', icon: 'ti-cash' },
@@ -2599,7 +2641,7 @@ async function switchTab(tab) {
   activeTab.value = tab
   message.value = ''
   errorMessage.value = ''
-  if (tab === 'bookings' || tab === 'revenue') {
+  if (tab === 'bookings' || tab === 'revenue' || tab === 'calendar') {
     if (!adminStaffList.value.length) loadAdminStaff()
   }
   if (tab === 'revenue') loadRevenueSummary()
@@ -2726,7 +2768,9 @@ async function onBookingDayHoursStaffChange() {
 }
 
 async function reloadBookingViews({ silent = false } = {}) {
-  await Promise.all([loadBookings({ silent }), loadBookingCalendarSummary()])
+  const tasks = [loadBookings({ silent }), loadBookingCalendarSummary()]
+  if (activeTab.value === 'calendar') tasks.push(nailCalendarRef.value?.reload?.())
+  await Promise.all(tasks)
   if (activeTab.value === 'revenue') await loadRevenueSummary()
 }
 
@@ -5647,6 +5691,23 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         </li>
       </ol>
     </div>
+
+    <section v-show="activeTab === 'calendar'" class="admin-section admin-calendar-tab">
+      <AdminNailBookingCalendar
+        ref="nailCalendarRef"
+        :active="activeTab === 'calendar'"
+        :staff-enabled="shopFeaturesStore.staffEnabled"
+        @add-booking="onNailCalendarAddBooking"
+        @edit-booking="onNailCalendarEditBooking"
+        @complete-booking="onNailCalendarCompleteBooking"
+        @confirm-payment="(id) => { nailCalendarRef?.closeDrawer?.(); confirmPayment(id).then(() => nailCalendarRef?.reload?.()) }"
+        @cancel-unpaid="(id) => { nailCalendarRef?.closeDrawer?.(); cancelUnpaid(id).then(() => nailCalendarRef?.reload?.()) }"
+        @cancel-paid="(id) => { nailCalendarRef?.closeDrawer?.(); cancelPaid(id).then(() => nailCalendarRef?.reload?.()) }"
+        @restore-booking="(item) => { nailCalendarRef?.closeDrawer?.(); restoreBooking(item).then(() => nailCalendarRef?.reload?.()) }"
+        @delete-booking="(id) => { nailCalendarRef?.closeDrawer?.(); deleteBooking(id).then(() => nailCalendarRef?.reload?.()) }"
+        @changed="onNailCalendarChanged"
+      />
+    </section>
 
     <section v-show="activeTab === 'bookings'" class="admin-section">
       <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.length" class="admin-label-grow queue-staff-filter">
