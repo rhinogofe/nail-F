@@ -7,6 +7,13 @@ import {
   normalizeShopOpenHour,
   normalizeShopLastBookingHour,
   normalizeBookingSlotHours,
+  normalizeBookingMinGapMinutes,
+  resolveEffectiveMinGapMinutes,
+  buildVisibleBookingSlots,
+  canBookVisibleSlot,
+  slotStartMinutes,
+  slotEndMinutes,
+  slotLabel,
 } from '../utils/bookingSlots'
 import {
   CAL_ROW_H,
@@ -52,6 +59,10 @@ const dayHoursMonth = ref([])
 const openHour = ref(9)
 const lastBookingHour = ref(18)
 const slotHours = ref(1)
+const displayMode = ref('slots_2h')
+const extendByServices = ref(false)
+const minGapEnabled = ref(false)
+const minGapMinutes = ref(60)
 const detail = ref(null)
 const dayPanel = ref(null)
 const staffFilter = ref('')
@@ -60,6 +71,10 @@ const staffInitialized = ref(false)
 const drag = ref(null)
 const dropAt = ref(null)
 let dragData = null
+
+const effectiveMinGap = computed(() =>
+  resolveEffectiveMinGapMinutes(minGapEnabled.value, minGapMinutes.value)
+)
 
 const swal = Swal.mixin({
   customClass: { container: 'swal-over-app-modal' },
@@ -208,6 +223,16 @@ const hours = computed(() => {
     const fromH = Math.floor(startM / 60)
     const toH = Math.max(fromH, Math.ceil(endM / 60) - 1)
     for (let h = fromH; h <= toH; h += 1) set.add(h)
+  }
+  // รวมช่วงเวลาเฉพาะวัน / ช่องว่างลูกค้า
+  for (const windows of dayHoursByDate.value.values()) {
+    for (const w of windows || []) {
+      const a = Number(w.start_hour) * 60 + Number(w.start_minute ?? 0)
+      const b = Number(w.end_hour) * 60 + Number(w.end_minute ?? 0)
+      const fromH = Math.floor(a / 60)
+      const toH = Math.max(fromH, Math.ceil(b / 60) - 1)
+      for (let h = fromH; h <= toH; h += 1) set.add(h)
+    }
   }
   return contiguousHours(set)
 })
@@ -413,10 +438,80 @@ function isHourBlocked(day, hour) {
   return null
 }
 
+/** พารามิเตอร์ช่องเวลาแบบเดียวกับหน้าจองลูกค้า */
+function slotParamsForDay(day, excludeBookingId = null) {
+  const dayBookings = (bookings.value || []).filter(
+    (b) => formatDateKey(b.booking_date) === day
+      && (!staffFilter.value || String(b.staff_id || '') === String(staffFilter.value))
+  )
+  return {
+    openHour: openHour.value,
+    lastBookingHour: lastBookingHour.value,
+    extras: [],
+    dayWindows: dayHoursByDate.value.get(day) || [],
+    blocks: blocksByDate.value.get(day) || [],
+    bookings: dayBookings,
+    displayMode: displayMode.value,
+    slotHours: normalizeBookingSlotHours(slotHours.value),
+    extendByServices: extendByServices.value,
+    minGapMinutes: effectiveMinGap.value,
+    excludeBookingId,
+  }
+}
+
+/** ช่องว่างที่ลูกค้าจองได้ — แสดงสีเขียว */
+function availableOpenSlotsForDay(day, excludeBookingId = null) {
+  if (closedDays.value[day]) return []
+  const params = slotParamsForDay(day, excludeBookingId)
+  return buildVisibleBookingSlots(params).filter((slot) => canBookVisibleSlot(slot, params))
+}
+
+function openSlotBarsForDay(day, excludeBookingId = null) {
+  return availableOpenSlotsForDay(day, excludeBookingId)
+    .map((slot) => {
+      const startM = slotStartMinutes(slot)
+      const endM = slotEndMinutes(slot)
+      const clipped = clampRangeToTimeline(startM, endM)
+      if (!clipped) return null
+      return {
+        slot,
+        startM: clipped.startM,
+        endM: clipped.endM,
+        label: slotLabel(slot),
+        style: styleForMinutes(clipped.startM, clipped.endM, 0, 1),
+      }
+    })
+    .filter(Boolean)
+}
+
+/** วางคิวได้เฉพาะจุดเริ่มช่องว่าง (แบบลูกค้า) */
+function findSnapOpenSlot(day, startM, excludeBookingId = null) {
+  const slots = availableOpenSlotsForDay(day, excludeBookingId)
+  if (!slots.length) return null
+  const containing = slots.find((s) => {
+    const a = slotStartMinutes(s)
+    const b = slotEndMinutes(s)
+    return startM >= a && startM < b
+  })
+  if (containing) return containing
+  let best = null
+  let bestDist = Infinity
+  for (const s of slots) {
+    const d = Math.abs(slotStartMinutes(s) - startM)
+    if (d < bestDist) {
+      bestDist = d
+      best = s
+    }
+  }
+  if (best && bestDist <= 50) return best
+  return null
+}
+
 const dayTimelines = computed(() => {
   // อ่าน rowH เพื่อให้แถบคำนวณใหม่เมื่อความสูงแถวเปลี่ยนตามจอ
   const _row = rowH.value
   void _row
+  const excludeId = drag.value?.item?.id ?? null
   return dates.value.map((day) => {
     // แถบตารางไม่รวมยกเลิก — ดู/คืนสถานะจากแผงชั่วโมงว่าง (รายการคิวช่วงนี้)
     const dayItems = visibleBookings.value.filter(
@@ -429,6 +524,7 @@ const dayTimelines = computed(() => {
       closed: Boolean(closedDays.value[day]),
       bars: assignLanes(dayItems),
       blocks: blockedRangesForDay(day),
+      opens: openSlotBarsForDay(day, excludeId),
     }
   })
 })
@@ -475,6 +571,10 @@ async function load() {
       api.get('/api/admin/bookings'),
       api.get('/api/admin/settings/shop-hours'),
       api.get('/api/admin/staff').catch(() => ({ data: [] })),
+      api.get('/api/admin/settings/booking-display').catch(() => ({ data: {} })),
+      api.get('/api/admin/settings/booking-slot-hours').catch(() => ({ data: {} })),
+      api.get('/api/admin/settings/extend-booking-by-services').catch(() => ({ data: {} })),
+      api.get('/api/admin/settings/booking-min-gap').catch(() => ({ data: {} })),
       ...monthList.map((month) => api.get('/api/admin/blocks', { params: { month } })),
       ...monthList.map((month) => api.get('/api/admin/day-closures', { params: { month, ...staffParams } })),
       ...monthList.map((month) => api.get('/api/admin/day-hours', { params: { month, ...staffParams } })),
@@ -483,20 +583,30 @@ async function load() {
     const bookingsRes = results[0]
     const hoursRes = results[1]
     const staffRes = results[2]
+    const displayRes = results[3]
+    const slotHoursRes = results[4]
+    const extendRes = results[5]
+    const minGapRes = results[6]
     const n = monthList.length
-    const blockResList = results.slice(3, 3 + n)
-    const closureResList = results.slice(3 + n, 3 + 2 * n)
-    const dayHoursResList = results.slice(3 + 2 * n)
+    const blockResList = results.slice(7, 7 + n)
+    const closureResList = results.slice(7 + n, 7 + 2 * n)
+    const dayHoursResList = results.slice(7 + 2 * n)
 
     bookings.value = Array.isArray(bookingsRes.data) ? bookingsRes.data : []
     staffList.value = Array.isArray(staffRes.data) ? staffRes.data : []
     openHour.value = normalizeShopOpenHour(hoursRes.data?.open_hour)
-    slotHours.value = normalizeBookingSlotHours(hoursRes.data?.slot_hours)
+    slotHours.value = normalizeBookingSlotHours(
+      slotHoursRes.data?.slot_hours ?? hoursRes.data?.slot_hours
+    )
     lastBookingHour.value = normalizeShopLastBookingHour(
       hoursRes.data?.last_booking_hour,
       openHour.value,
       slotHours.value
     )
+    displayMode.value = displayRes.data?.display_mode === 'slots_2h' ? 'slots_2h' : 'normal'
+    extendByServices.value = extendRes.data?.enabled === true
+    minGapEnabled.value = minGapRes.data?.enabled === true
+    minGapMinutes.value = normalizeBookingMinGapMinutes(minGapRes.data?.minutes)
     blocks.value = blockResList.flatMap((res) => res.data || [])
     closures.value = closureResList.flatMap((res) => res.data || [])
     dayHoursMonth.value = dayHoursResList.flatMap((res) => res.data || [])
@@ -657,18 +767,24 @@ function onDragStart(item, day, event) {
   event.dataTransfer.setData('text/plain', String(item.id))
 }
 
-function dropCheck(moving, day, startM) {
-  if (!moving) return { ok: false, reason: '' }
-  if (closedDays.value[day]) return { ok: false, reason: 'วันนี้ปิดไม่รับคิว' }
-  const endM = startM + moving.durationM
-  // ตรวจทั้งชั่วโมงที่ช่วงใหม่วิ่งผ่าน
-  for (let m = startM; m < endM; m += 60) {
-    const hour = Math.floor(m / 60)
-    const blocked = isHourBlocked(day, hour)
-    if (blocked) return { ok: false, reason: 'ช่วงนี้ปิดไม่ให้จอง' }
+function dropCheck(moving, day, rawStartM) {
+  if (!moving) return { ok: false, reason: '', startM: rawStartM }
+  if (closedDays.value[day]) {
+    return { ok: false, reason: 'วันนี้ปิดไม่รับคิว', startM: rawStartM }
   }
+  // ต้องวางที่ช่องว่างสีเขียว — จุดเริ่มแบบเดียวกับที่ลูกค้าจองได้
+  const snap = findSnapOpenSlot(day, rawStartM, moving.item.id)
+  if (!snap) {
+    return {
+      ok: false,
+      reason: 'วางบนช่องสีเขียว (ว่าง) เท่านั้น — ช่องเดียวกับที่ลูกค้าเห็น',
+      startM: rawStartM,
+    }
+  }
+  const startM = slotStartMinutes(snap)
+  const endM = startM + moving.durationM
   if (day === moving.fromDay && Math.abs(startM - moving.fromStartM) < 5) {
-    return { ok: false, reason: '' }
+    return { ok: false, reason: '', startM, slot: snap }
   }
   const others = visibleBookings.value.filter(
     (b) => formatDateKey(b.booking_date) === day
@@ -678,20 +794,20 @@ function dropCheck(moving, day, startM) {
   for (const b of others) {
     const r = bookingRangeM(b)
     if (rangesOverlap(startM, endM, r.startM, r.endM)) {
-      return { ok: false, reason: 'ทับกับคิวอื่น' }
+      return { ok: false, reason: 'ทับกับคิวอื่น', startM, slot: snap }
     }
   }
-  return { ok: true, reason: '' }
+  return { ok: true, reason: '', startM, slot: snap }
 }
 
 function onDayDragOver(day, event) {
   if (!dragData) return
   event.preventDefault()
   event.stopPropagation()
-  const startM = dropStartFromEvent(dragData, event)
-  const check = dropCheck(dragData, day, startM)
+  const rawStartM = dropStartFromEvent(dragData, event)
+  const check = dropCheck(dragData, day, rawStartM)
   event.dataTransfer.dropEffect = check.ok ? 'move' : 'none'
-  dropAt.value = { day, startM, ok: check.ok }
+  dropAt.value = { day, startM: check.startM ?? rawStartM, ok: check.ok }
 }
 
 async function onDayDrop(day, event) {
@@ -699,8 +815,8 @@ async function onDayDrop(day, event) {
   event.stopPropagation()
   const moving = dragData
   if (!moving) return
-  const startM = dropStartFromEvent(moving, event)
-  const check = dropCheck(moving, day, startM)
+  const rawStartM = dropStartFromEvent(moving, event)
+  const check = dropCheck(moving, day, rawStartM)
   // เคลียร์หลังตรวจแล้วเท่านั้น
   endDrag()
   if (!check.ok) {
@@ -709,12 +825,14 @@ async function onDayDrop(day, event) {
     }
     return
   }
+  const startM = check.startM
   const hour = Math.floor(startM / 60)
   const minute = ((startM % 60) + 60) % 60
-  await moveBooking(moving.item, day, hour, minute)
+  const slotEnd = check.slot ? slotEndMinutes(check.slot) : null
+  await moveBooking(moving.item, day, hour, minute, slotEnd)
 }
 
-async function moveBooking(item, day, hour, minute = 0) {
+async function moveBooking(item, day, hour, minute = 0, openSlotEndM = null) {
   saving.value = true
   errorText.value = ''
   try {
@@ -725,11 +843,14 @@ async function moveBooking(item, day, hour, minute = 0) {
       start_hour: Number(hour),
       start_minute: Number(minute) || 0,
     }
-    // คงความยาวเดิมถ้ามี end ชัดเจน (ไม่ส่ง nailoption_ids — API คงบริการเดิมเอง)
-    if (item.end_hour != null) {
+    const newStart = Number(hour) * 60 + (Number(minute) || 0)
+    // วางบนช่องว่างลูกค้า → ใช้ช่วงเวลานั้น (เช่น 15:00–17:00)
+    if (openSlotEndM != null && openSlotEndM > newStart) {
+      payload.end_hour = Math.floor(openSlotEndM / 60)
+      payload.end_minute = ((openSlotEndM % 60) + 60) % 60
+    } else if (item.end_hour != null) {
       const { startM, endM } = bookingRangeM(item)
       const duration = Math.max(15, endM - startM)
-      const newStart = Number(hour) * 60 + (Number(minute) || 0)
       const newEnd = newStart + duration
       payload.end_hour = Math.floor(newEnd / 60)
       payload.end_minute = newEnd % 60
@@ -1091,6 +1212,19 @@ defineExpose({ reload: load, closeDrawer })
             </div>
 
             <div
+              v-for="(open, oi) in col.opens"
+              :key="`o-${col.day}-${oi}-${open.label}`"
+              class="bar open-slot"
+              :style="open.style"
+              :title="`ว่าง ${open.label}`"
+              @click.stop="openEmptyPanel(col.day, Math.floor(open.startM / 60))"
+              @dragover="onDayDragOver(col.day, $event)"
+              @drop="onDayDrop(col.day, $event)"
+            >
+              <span class="guest">ว่าง {{ open.label }}</span>
+            </div>
+
+            <div
               v-for="bar in col.bars"
               :key="bar.item.id"
               class="bar"
@@ -1125,12 +1259,13 @@ defineExpose({ reload: load, closeDrawer })
     </div>
 
     <footer class="cal-legend">
+      <span><i class="open"></i>ว่าง (แบบลูกค้า)</span>
       <span><i class="booked"></i>{{ BOOKING_STATUS.pending.label }}</span>
       <span><i class="unconfirmed"></i>{{ BOOKING_STATUS.awaiting_payment.label }}</span>
       <span><i class="done"></i>{{ BOOKING_STATUS.done.label }}</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
-        แถบตามนาทีจริง · คิวต่อกัน (เช่น 17:30–18:30 กับ 18:30–19:40) ชนขอบติดกัน · ลากวางย้ายได้ทีละ 5 นาที · ยกเว้นทำเสร็จ
+        ช่องเขียว = ว่างจองได้เหมือนหน้าลูกค้า · ลากคิวไปวางบนช่องเขียวเท่านั้น · แต่ละวันช่องเวลาอาจไม่เหมือนกัน
       </small>
     </footer>
 
@@ -1446,6 +1581,17 @@ defineExpose({ reload: load, closeDrawer })
   background: #ffb3b8; border-color: #ec7f88;
   z-index: 1; opacity: .92; cursor: pointer;
 }
+.bar.open-slot {
+  background: #d9f5e4;
+  border-color: #7dcea0;
+  z-index: 1;
+  opacity: .95;
+  cursor: pointer;
+}
+.bar.open-slot .guest {
+  color: #0c6b34;
+  font-weight: 700;
+}
 .bar:hover { box-shadow: 0 0 0 2px rgba(10, 90, 150, .28); z-index: 3; }
 .guest {
   min-width: 0; max-width: 100%; box-sizing: border-box;
@@ -1458,7 +1604,8 @@ defineExpose({ reload: load, closeDrawer })
 .bar.dragging { opacity: .4; }
 /* ระหว่างลาก ให้วางลงพื้นวันได้ ไม่โดนแถบอื่นบัง */
 .cal-body.is-dragging .bar:not(.dragging) { pointer-events: none; }
-.cal-body.is-dragging .blocked-bar { pointer-events: none; }
+.cal-body.is-dragging .blocked-bar,
+.cal-body.is-dragging .open-slot { pointer-events: none; }
 .today-line {
   position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
   background: #0a5a96; pointer-events: none; z-index: 1;
@@ -1473,6 +1620,7 @@ defineExpose({ reload: load, closeDrawer })
   flex: none;
 }
 .cal-legend i { width: 14px; height: 14px; display: inline-block; margin-right: 4px; vertical-align: -2px; }
+.cal-legend .open { background: #d9f5e4; border: 1px solid #7dcea0; box-sizing: border-box; }
 .cal-legend .booked { background: #f4f58a; }
 .cal-legend .unconfirmed { background: #b9dcff; }
 .cal-legend .done { background: #c8f0d8; }
