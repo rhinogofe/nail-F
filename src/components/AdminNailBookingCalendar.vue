@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import api from '../api/axios'
 import Swal from 'sweetalert2'
 import { BOOKING_STATUS, bookingStatusLabel } from '../constants/bookingStatus'
@@ -39,7 +39,7 @@ const emit = defineEmits([
 
 const MAX_DAYS = 90
 const DAYS_KEY = 'nail-admin-booking-calendar-days'
-const dayChoices = [7, 10, 31]
+const dayChoices = [3, 7, 10, 31]
 const loading = ref(false)
 const saving = ref(false)
 const errorText = ref('')
@@ -127,10 +127,46 @@ function kindOf(status) {
   return 'booked'
 }
 
-const ROW_H = CAL_ROW_H
+const scrollRef = ref(null)
+const rowH = ref(CAL_ROW_H)
+const dayW = ref(128)
+const roomW = ref(72)
+let resizeObserver = null
 
 function bookingRangeM(item) {
   return bookingRangeMUtil(item, normalizeBookingSlotHours(slotHours.value))
+}
+
+function measureBoard() {
+  const el = scrollRef.value
+  if (!el || !props.active) return
+  const headH = el.querySelector('.cal-head')?.offsetHeight || 44
+  const availH = Math.max(180, el.clientHeight - headH)
+  const nHours = Math.max(1, hours.value.length)
+  // บีบความสูงแถวให้ชั่วโมงทั้งหมดอยู่ในจอ — เลื่อนลงน้อยลง
+  rowH.value = Math.max(26, Math.min(52, Math.floor(availH / nHours)))
+
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 720
+  roomW.value = narrow ? 48 : 72
+  const availW = Math.max(160, el.clientWidth - roomW.value)
+  const nDays = Math.max(1, dates.value.length)
+  const minDay = narrow ? 58 : 96
+  const idealDay = narrow ? 76 : 128
+  if (nDays * minDay <= availW) {
+    // พอดีจอแนวนอน — ไม่ต้องเลื่อนซ้ายขวา
+    dayW.value = Math.max(minDay, Math.floor(availW / nDays))
+  } else {
+    // โชว์ประมาณ 3–5 วันต่อจอ แล้วค่อยปัดดูวันถัดไป
+    const visible = narrow
+      ? Math.min(nDays, Math.max(3, Math.floor(availW / minDay)))
+      : Math.max(4, Math.floor(availW / idealDay))
+    dayW.value = Math.max(minDay, Math.floor(availW / Math.min(nDays, visible)))
+  }
+}
+
+async function scheduleMeasure() {
+  await nextTick()
+  measureBoard()
 }
 
 const today = computed(() => bangkokToday())
@@ -262,7 +298,12 @@ const timelineEndHour = computed(() => {
   return last == null ? 19 : last + 1
 })
 const timelineStartM = computed(() => timelineStartHour.value * 60)
-const timelineHeightPx = computed(() => Math.max(ROW_H, hours.value.length * ROW_H))
+const timelineHeightPx = computed(() => Math.max(rowH.value, hours.value.length * rowH.value))
+const boardStyle = computed(() => ({
+  '--room-w': `${roomW.value}px`,
+  '--day-w': `${dayW.value}px`,
+  '--row-h': `${rowH.value}px`,
+}))
 
 function clampRangeToTimeline(startM, endM) {
   const a = Math.max(timelineStartM.value, startM)
@@ -272,7 +313,7 @@ function clampRangeToTimeline(startM, endM) {
 }
 
 function styleForMinutes(startM, endM, lane = 0, laneCount = 1) {
-  return styleForMinutesUtil(startM, endM, timelineStartM.value, ROW_H, lane, laneCount)
+  return styleForMinutesUtil(startM, endM, timelineStartM.value, rowH.value, lane, laneCount)
 }
 
 /** จัดเลนเมื่อคิวซ้อนกัน — คิวต่อกันนาทีชนกันอยู่เลนเดียวกัน */
@@ -372,20 +413,25 @@ function isHourBlocked(day, hour) {
   return null
 }
 
-const dayTimelines = computed(() => dates.value.map((day) => {
-  // แถบตารางไม่รวมยกเลิก — ดู/คืนสถานะจากแผงชั่วโมงว่าง (รายการคิวช่วงนี้)
-  const dayItems = visibleBookings.value.filter(
-    (item) => formatDateKey(item.booking_date) === day && item.status !== 'cancelled'
-  )
-  return {
-    day,
-    weekend: weekendDays.value.has(day),
-    past: day < today.value,
-    closed: Boolean(closedDays.value[day]),
-    bars: assignLanes(dayItems),
-    blocks: blockedRangesForDay(day),
-  }
-}))
+const dayTimelines = computed(() => {
+  // อ่าน rowH เพื่อให้แถบคำนวณใหม่เมื่อความสูงแถวเปลี่ยนตามจอ
+  const _row = rowH.value
+  void _row
+  return dates.value.map((day) => {
+    // แถบตารางไม่รวมยกเลิก — ดู/คืนสถานะจากแผงชั่วโมงว่าง (รายการคิวช่วงนี้)
+    const dayItems = visibleBookings.value.filter(
+      (item) => formatDateKey(item.booking_date) === day && item.status !== 'cancelled'
+    )
+    return {
+      day,
+      weekend: weekendDays.value.has(day),
+      past: day < today.value,
+      closed: Boolean(closedDays.value[day]),
+      bars: assignLanes(dayItems),
+      blocks: blockedRangesForDay(day),
+    }
+  })
+})
 
 function applyDays(value, input) {
   const next = clampDays(value) || days.value
@@ -559,7 +605,7 @@ function minutesFromDayCol(colEl, clientY) {
   if (!colEl) return timelineStartM.value
   const rect = colEl.getBoundingClientRect()
   const y = Math.max(0, Math.min(rect.height, clientY - rect.top))
-  const raw = timelineStartM.value + (y / ROW_H) * 60
+  const raw = timelineStartM.value + (y / rowH.value) * 60
   return snapMinutes(raw, 5)
 }
 
@@ -573,17 +619,38 @@ function onDayColClick(day, event) {
   openEmptyPanel(day, Math.floor(mins / 60))
 }
 
+function clampDropStartM(startM, durationM) {
+  const minStart = timelineStartM.value
+  const maxEnd = timelineEndHour.value * 60
+  const maxStart = Math.max(minStart, maxEnd - Math.max(15, durationM || 15))
+  let next = snapMinutes(startM, 5)
+  if (next < minStart) next = minStart
+  if (next > maxStart) next = snapMinutes(maxStart, 5)
+  return next
+}
+
+/** จุดปล่อย = ตำแหน่งเมาส์ − จุดที่กดบนแถบ (ลากขึ้น/ลงเท่าไหร่ แถบเลื่อนตาม) */
+function dropStartFromEvent(moving, event) {
+  const col = dayColFromEvent(event)
+  const cursorM = minutesFromDayCol(col, event.clientY)
+  const offset = Number(moving?.grabOffsetM) || 0
+  return clampDropStartM(cursorM - offset, moving?.durationM)
+}
+
 function onDragStart(item, day, event) {
   if (!canDragBooking(item)) {
     event.preventDefault()
     return
   }
   const range = bookingRangeM(item)
+  const col = event.currentTarget?.closest?.('.day-col') || dayColFromEvent(event)
+  const grabM = minutesFromDayCol(col, event.clientY)
   dragData = {
     item,
     fromDay: day,
     fromStartM: range.startM,
     durationM: Math.max(15, range.endM - range.startM),
+    grabOffsetM: Math.max(0, grabM - range.startM),
   }
   drag.value = dragData
   event.dataTransfer.effectAllowed = 'move'
@@ -621,8 +688,7 @@ function onDayDragOver(day, event) {
   if (!dragData) return
   event.preventDefault()
   event.stopPropagation()
-  const col = dayColFromEvent(event)
-  const startM = minutesFromDayCol(col, event.clientY)
+  const startM = dropStartFromEvent(dragData, event)
   const check = dropCheck(dragData, day, startM)
   event.dataTransfer.dropEffect = check.ok ? 'move' : 'none'
   dropAt.value = { day, startM, ok: check.ok }
@@ -633,8 +699,7 @@ async function onDayDrop(day, event) {
   event.stopPropagation()
   const moving = dragData
   if (!moving) return
-  const col = dayColFromEvent(event)
-  const startM = minutesFromDayCol(col, event.clientY)
+  const startM = dropStartFromEvent(moving, event)
   const check = dropCheck(moving, day, startM)
   // เคลียร์หลังตรวจแล้วเท่านั้น
   endDrag()
@@ -850,13 +915,34 @@ function requestDelete() {
 watch(
   () => props.active,
   (on) => {
-    if (on) load()
-    else closeDrawer()
+    if (on) {
+      load()
+      scheduleMeasure()
+    } else {
+      closeDrawer()
+    }
   }
 )
 
-onMounted(() => {
+watch([hours, dates, loading], () => {
+  if (props.active) scheduleMeasure()
+})
+
+onMounted(async () => {
   if (props.active) load()
+  await nextTick()
+  if (typeof ResizeObserver !== 'undefined' && scrollRef.value) {
+    resizeObserver = new ResizeObserver(() => measureBoard())
+    resizeObserver.observe(scrollRef.value)
+  }
+  window.addEventListener('resize', measureBoard)
+  measureBoard()
+})
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect?.()
+  resizeObserver = null
+  window.removeEventListener('resize', measureBoard)
 })
 
 defineExpose({ reload: load, closeDrawer })
@@ -865,7 +951,7 @@ defineExpose({ reload: load, closeDrawer })
 <template>
   <section class="pms-cal nail-cal" aria-label="ปฏิทินจอง">
     <div class="cal-toolbar">
-      <div>
+      <div class="cal-title">
         <h2>
           ปฏิทินจอง
           <span>{{ hours.length }} ชม. · {{ dates.length }} วัน</span>
@@ -939,7 +1025,7 @@ defineExpose({ reload: load, closeDrawer })
 
     <p v-if="errorText" class="cal-error">{{ errorText }} <button type="button" @click="load">ลองอีกครั้ง</button></p>
 
-    <div class="cal-scroll" :aria-busy="loading">
+    <div ref="scrollRef" class="cal-scroll" :style="boardStyle" :aria-busy="loading">
       <div v-if="hours.length && dates.length" class="cal-board">
         <div class="cal-head">
           <div class="sticky-room head-label">เวลา</div>
@@ -965,7 +1051,7 @@ defineExpose({ reload: load, closeDrawer })
               v-for="hour in hours"
               :key="`t-${hour}`"
               class="time-label"
-              :style="{ height: `${ROW_H}px` }"
+              :style="{ height: `${rowH}px` }"
             >
               <b>{{ pad2(hour) }}:00</b>
             </div>
@@ -990,7 +1076,7 @@ defineExpose({ reload: load, closeDrawer })
               v-for="hour in hours"
               :key="`g-${col.day}-${hour}`"
               class="hour-line"
-              :style="{ height: `${ROW_H}px` }"
+              :style="{ height: `${rowH}px` }"
             />
 
             <div
@@ -1205,8 +1291,18 @@ defineExpose({ reload: load, closeDrawer })
 </template>
 
 <style scoped>
-.pms-cal { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.cal-toolbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.pms-cal {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  /* เต็มความสูงจอลบแถบแอดมินด้านบน — ตารางยืด/หดเอง */
+  min-height: min(720px, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
+  height: calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 9.5rem - env(safe-area-inset-bottom, 0px));
+}
+.cal-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; flex: none; }
+.cal-title { min-width: 0; flex: 1 1 140px; }
 .cal-toolbar h2 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cal-toolbar h2 span, .cal-legend i { border-radius: 4px; }
 .cal-toolbar h2 span { background: #e7eef8; color: #0a5a96; font-size: 11px; padding: 1px 7px; }
@@ -1223,12 +1319,16 @@ defineExpose({ reload: load, closeDrawer })
 .cal-toolbar .grow { flex: 1; min-width: 140px; }
 .cal-toolbar .grow input, .cal-toolbar .grow select { width: 100%; }
 .cal-toolbar button.on { background: #001529; color: #fff; }
-.cal-error { margin: 0; color: #9b2335; font-size: 13px; }
+.cal-error { margin: 0; color: #9b2335; font-size: 13px; flex: none; }
 .staff-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   padding: 2px 0 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  flex: none;
 }
 .staff-tabs button {
   height: 34px;
@@ -1241,6 +1341,8 @@ defineExpose({ reload: load, closeDrawer })
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+  flex: none;
+  white-space: nowrap;
 }
 .staff-tabs button.on {
   background: #001529;
@@ -1252,14 +1354,18 @@ defineExpose({ reload: load, closeDrawer })
 .cal-scroll {
   --room-w: 72px;
   --day-w: 128px;
+  --row-h: 48px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
-  max-height: max(360px, calc(100vh - 250px));
-  max-height: max(360px, calc(100dvh - 250px));
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border: 1px solid #e1e8f2;
   border-radius: 12px;
   background: #fff;
+  touch-action: pan-x pan-y;
 }
-.cal-board { min-width: max-content; font-size: 12px; }
+.cal-board { min-width: max-content; font-size: 12px; width: max-content; }
 .cal-head {
   position: sticky; top: 0; z-index: 4;
   display: flex; background: #f7fafc; border-bottom: 1px solid #d4e0ee;
@@ -1358,7 +1464,14 @@ defineExpose({ reload: load, closeDrawer })
   background: #0a5a96; pointer-events: none; z-index: 1;
 }
 .cal-empty, .cal-loading { padding: 28px; text-align: center; color: #6d7f96; }
-.cal-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; font-size: 12px; }
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  font-size: 12px;
+  flex: none;
+}
 .cal-legend i { width: 14px; height: 14px; display: inline-block; margin-right: 4px; vertical-align: -2px; }
 .cal-legend .booked { background: #f4f58a; }
 .cal-legend .unconfirmed { background: #b9dcff; }
@@ -1448,5 +1561,54 @@ defineExpose({ reload: load, closeDrawer })
 @media (prefers-reduced-motion: reduce) {
   .drawer-enter-active, .drawer-leave-active,
   .drawer-enter-active .drawer, .drawer-leave-active .drawer { transition: none; }
+}
+
+@media (max-width: 720px) {
+  .pms-cal {
+    height: calc(100dvh - 10.5rem - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 9rem - env(safe-area-inset-bottom, 0px));
+    min-height: 360px;
+    gap: 6px;
+  }
+  .cal-toolbar {
+    gap: 6px;
+  }
+  .cal-toolbar h2 {
+    font-size: 15px;
+  }
+  .cal-toolbar input,
+  .cal-toolbar select,
+  .cal-toolbar button {
+    height: 32px;
+    font-size: 13px;
+  }
+  .days-row input[type="number"] {
+    width: 52px;
+  }
+  .day-head {
+    padding: 4px 2px;
+  }
+  .day-head b {
+    font-size: 12px;
+  }
+  .day-head small {
+    font-size: 10px;
+  }
+  .time-label {
+    padding: 2px 4px;
+  }
+  .time-label b {
+    font-size: 11px;
+  }
+  .guest {
+    font-size: 10px;
+    padding: 0 4px;
+  }
+  .cal-legend small {
+    display: none;
+  }
+  .drawer {
+    width: 100%;
+  }
 }
 </style>

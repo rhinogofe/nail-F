@@ -9696,6 +9696,17 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   box-sizing: border-box;
 }
 
+.admin-calendar-tab {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
 .admin-section-head {
   margin: 0 0 var(--space-4);
 }
