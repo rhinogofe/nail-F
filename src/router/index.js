@@ -4,7 +4,7 @@ import { useShopStore } from '../stores/shop'
 import { useUiSettingsStore } from '../stores/uiSettings'
 import { useShopFeaturesStore } from '../stores/shopFeatures'
 
-import ShopPickerView from '../views/ShopPickerView.vue'
+import NailDirectoryView from '../views/NailDirectoryView.vue'
 import LoginView from '../views/LoginView.vue'
 import BookingView from '../views/BookingView.vue'
 import ProfileView from '../views/ProfileView.vue'
@@ -25,6 +25,9 @@ const shopChildren = [
   { path: 'location', component: ShopLocationView, meta: { requiresAuth: true } },
   { path: 'chat', component: ChatView, meta: { requiresAuth: true } },
   { path: 'profile', component: ProfileView, meta: { requiresAuth: true } },
+  { path: 'membership/pay/:orderId', component: () => import('../views/MembershipPaymentView.vue'), meta: { requiresAuth: true } },
+  { path: 'membership', component: () => import('../views/MembershipView.vue'), meta: { requiresAuth: true } },
+  { path: 'prizes', component: () => import('../views/PrizeDrawView.vue'), meta: { requiresAuth: true } },
   { path: 'payment/:bookingId', component: PaymentView, meta: { requiresAuth: true } },
   { path: 'admin', component: AdminView, meta: { requiresAuth: true, requiresAdmin: true } },
   {
@@ -38,7 +41,16 @@ const shopChildren = [
     meta: { bookingSite: true },
   },
   { path: 'auth/callback', component: LoginView, meta: { guest: true } },
-  { path: '', redirect: (to) => ({ path: `/${to.params.shopSlug}/bookings` }) },
+  {
+    path: '',
+    component: () => import('../views/ShopIntroView.vue'),
+    meta: { wide: true },
+    beforeEnter: (to) => {
+      const auth = useAuthStore()
+      if (auth.isLoggedIn) return `/${to.params.shopSlug}/bookings`
+      return true
+    },
+  },
 ]
 
 const router = createRouter({
@@ -50,7 +62,7 @@ const router = createRouter({
     return { left: 0, top: 0 }
   },
   routes: [
-    { path: '/', component: ShopPickerView },
+    { path: '/', component: NailDirectoryView, meta: { wide: true } },
     {
       path: '/:shopSlug',
       children: shopChildren,
@@ -62,6 +74,7 @@ const router = createRouter({
     { path: '/location', redirect: '/default/location' },
     { path: '/chat', redirect: '/default/chat' },
     { path: '/profile', redirect: '/default/profile' },
+    { path: '/membership', redirect: '/default/membership' },
     { path: '/admin', redirect: '/default/admin' },
     { path: '/auth/callback', redirect: '/default/auth/callback' },
     { path: '/register-shop', redirect: '/default/register-shop' },
@@ -102,6 +115,12 @@ router.beforeEach(async (to) => {
       return shopPath(shopSlug, '/bookings')
     }
     if (pathSuffix.endsWith('/chat') && !shopFeatures.navChat) {
+      return shopPath(shopSlug, '/bookings')
+    }
+    if ((pathSuffix === '/membership' || pathSuffix.startsWith('/membership/')) && !shopFeatures.membershipEnabled) {
+      return shopPath(shopSlug, '/bookings')
+    }
+    if (pathSuffix === '/prizes' && !shopFeatures.prizeDrawEnabled) {
       return shopPath(shopSlug, '/bookings')
     }
     const isBookingSitePath = pathSuffix === '/booking-site' || pathSuffix.startsWith('/booking-site/')

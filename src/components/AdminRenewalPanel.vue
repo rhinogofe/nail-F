@@ -36,6 +36,8 @@ const settings = ref({
   promptpay_account_name: '',
   price_per_month_no_line: 149,
   price_per_month_with_line: 249,
+  tier_no_line_enabled: true,
+  tier_with_line_enabled: true,
   banner_days_before: 7,
   special_packages: [],
   can_edit: false,
@@ -48,6 +50,8 @@ const settingsForm = ref({
   promptpay_account_name: '',
   price_per_month_no_line: 149,
   price_per_month_with_line: 249,
+  tier_no_line_enabled: true,
+  tier_with_line_enabled: true,
   banner_days_before: 7,
   special_packages: [],
 })
@@ -93,6 +97,10 @@ const renewalTiers = [
 ]
 
 const monthChoices = computed(() => Array.from({ length: 12 }, (_, i) => i + 1))
+
+const visibleRenewalTiers = computed(() =>
+  renewalTiers.filter((tier) => settings.value[`tier_${tier.key}_enabled`] !== false)
+)
 
 const tierRate = computed(() => ({
   no_line: Number(settings.value.price_per_month_no_line) || 0,
@@ -258,6 +266,8 @@ function applySettings(data) {
     promptpay_account_name: data?.promptpay_account_name || '',
     price_per_month_no_line: Number(data?.price_per_month_no_line) || 149,
     price_per_month_with_line: Number(data?.price_per_month_with_line) || 249,
+    tier_no_line_enabled: data?.tier_no_line_enabled !== false,
+    tier_with_line_enabled: data?.tier_with_line_enabled !== false,
     banner_days_before: Number(data?.banner_days_before) ?? 7,
     special_packages: specialPackages,
     can_edit: !!data?.can_edit,
@@ -269,6 +279,8 @@ function applySettings(data) {
     promptpay_account_name: settings.value.promptpay_account_name,
     price_per_month_no_line: settings.value.price_per_month_no_line,
     price_per_month_with_line: settings.value.price_per_month_with_line,
+    tier_no_line_enabled: settings.value.tier_no_line_enabled,
+    tier_with_line_enabled: settings.value.tier_with_line_enabled,
     banner_days_before: settings.value.banner_days_before,
     special_packages: specialPackages.map((item) => ({ ...item })),
   }
@@ -292,6 +304,7 @@ function clearSpecialSelection() {
 }
 
 function selectTier(tierKey) {
+  if (settings.value[`tier_${tierKey}_enabled`] === false) return
   if (!tierRate.value[tierKey]) return
   clearSpecialSelection()
   selectedTier.value = tierKey
@@ -550,8 +563,15 @@ async function saveSettings() {
   try {
     const noLine = Math.floor(Number(settingsForm.value.price_per_month_no_line))
     const withLine = Math.floor(Number(settingsForm.value.price_per_month_with_line))
-    if (!Number.isFinite(noLine) || noLine <= 0 || !Number.isFinite(withLine) || withLine <= 0) {
-      errorMessage.value = 'กรุณาตั้งราคาต่อเดือนทั้งสองแพ็ก'
+    const noLineOn = settingsForm.value.tier_no_line_enabled !== false
+    const withLineOn = settingsForm.value.tier_with_line_enabled !== false
+    if (noLineOn && (!Number.isFinite(noLine) || noLine <= 0)) {
+      errorMessage.value = 'กรุณาตั้งราคาแพ็กไม่มี LINE'
+      savingSettings.value = false
+      return
+    }
+    if (withLineOn && (!Number.isFinite(withLine) || withLine <= 0)) {
+      errorMessage.value = 'กรุณาตั้งราคาแพ็กมี LINE'
       savingSettings.value = false
       return
     }
@@ -579,8 +599,10 @@ async function saveSettings() {
       description: settingsForm.value.description,
       qr_instruction: settingsForm.value.qr_instruction,
       promptpay_account_name: settingsForm.value.promptpay_account_name,
-      price_per_month_no_line: noLine,
-      price_per_month_with_line: withLine,
+      price_per_month_no_line: Number.isFinite(noLine) && noLine > 0 ? noLine : settings.value.price_per_month_no_line,
+      price_per_month_with_line: Number.isFinite(withLine) && withLine > 0 ? withLine : settings.value.price_per_month_with_line,
+      tier_no_line_enabled: noLineOn,
+      tier_with_line_enabled: withLineOn,
       banner_days_before: bannerDays,
       options: specialPackages,
     })
@@ -709,6 +731,12 @@ async function deleteSubmission(row) {
   }
 }
 
+watch(visibleRenewalTiers, (tiers) => {
+  if (selectedTier.value && !tiers.some((tier) => tier.key === selectedTier.value)) {
+    clearStandardSelection()
+  }
+})
+
 watch([selectedTier, selectedMonths, selectedSpecialId], () => {
   void generateQr()
 })
@@ -782,7 +810,7 @@ onUnmounted(() => {
       <div>
         <h3>ต่ออายุการใช้งาน</h3>
         <p v-if="isManager" class="muted">
-          ตั้งราคาต่อเดือน 2 แพ็ก · เพิ่มแพ็กเกจพิเศษได้ · ยืนยันแล้วจะเปิด/ปิด LINE ให้สาขาตามแพ็ก
+          เปิดหรือปิดแพ็กไม่มี LINE และแพ็กมี LINE ได้ · ยืนยันแล้วจะเปิดหรือปิด LINE ให้สาขาตามแพ็ก
         </p>
         <p v-else-if="isBranch" class="muted">
           เลือกแพ็กมาตรฐานหรือแพ็กเกจพิเศษ · สแกน QR ชำระ · อัปโหลดสลิป
@@ -845,34 +873,50 @@ onUnmounted(() => {
         </div>
 
         <div class="admin-renewal-tier-prices">
-          <h4>ราคาต่อเดือน (2 แพ็ก)</h4>
-          <div class="admin-form-row admin-renewal-form-grid">
-            <label class="admin-label-grow">
-              ไม่มีแจ้งเตือน LINE (บาท/เดือน)
-              <input
-                v-model.number="settingsForm.price_per_month_no_line"
-                type="number"
-                min="1"
-                step="1"
-                class="admin-input"
-                placeholder="149"
-              />
-            </label>
-            <label class="admin-label-grow">
-              มีแจ้งเตือน LINE (บาท/เดือน)
-              <input
-                v-model.number="settingsForm.price_per_month_with_line"
-                type="number"
-                min="1"
-                step="1"
-                class="admin-input"
-                placeholder="249"
-              />
-            </label>
+          <h4>แพ็กมาตรฐาน</h4>
+          <p class="muted admin-renewal-price-hint">ปิดแพ็กแล้วสาขาจะไม่เห็นตัวเลือกนั้น</p>
+          <div class="admin-renewal-tier-editor">
+            <div class="admin-renewal-tier-edit-card" :class="{ off: settingsForm.tier_no_line_enabled === false }">
+              <div class="admin-renewal-tier-edit-head">
+                <strong>ไม่มีแจ้งเตือน LINE</strong>
+                <AdminSwitch v-model="settingsForm.tier_no_line_enabled" label="เปิดแพ็ก" />
+              </div>
+              <label class="admin-label-grow">
+                บาท/เดือน
+                <input
+                  v-model.number="settingsForm.price_per_month_no_line"
+                  type="number"
+                  min="1"
+                  step="1"
+                  class="admin-input"
+                  placeholder="149"
+                  :disabled="settingsForm.tier_no_line_enabled === false"
+                />
+              </label>
+            </div>
+            <div class="admin-renewal-tier-edit-card" :class="{ off: settingsForm.tier_with_line_enabled === false }">
+              <div class="admin-renewal-tier-edit-head">
+                <strong>มีแจ้งเตือน LINE</strong>
+                <AdminSwitch v-model="settingsForm.tier_with_line_enabled" label="เปิดแพ็ก" />
+              </div>
+              <label class="admin-label-grow">
+                บาท/เดือน
+                <input
+                  v-model.number="settingsForm.price_per_month_with_line"
+                  type="number"
+                  min="1"
+                  step="1"
+                  class="admin-input"
+                  placeholder="249"
+                  :disabled="settingsForm.tier_with_line_enabled === false"
+                />
+              </label>
+            </div>
           </div>
           <p class="muted admin-renewal-price-hint">
-            ตัวอย่าง: 3 เดือน ไม่มี LINE = {{ formatBaht((settingsForm.price_per_month_no_line || 0) * 3) }}
-            · มี LINE = {{ formatBaht((settingsForm.price_per_month_with_line || 0) * 3) }}
+            ตัวอย่าง 3 เดือน:
+            ไม่มี LINE = {{ settingsForm.tier_no_line_enabled === false ? 'ปิดอยู่' : formatBaht((settingsForm.price_per_month_no_line || 0) * 3) }}
+            · มี LINE = {{ settingsForm.tier_with_line_enabled === false ? 'ปิดอยู่' : formatBaht((settingsForm.price_per_month_with_line || 0) * 3) }}
           </p>
         </div>
 
@@ -1023,9 +1067,12 @@ onUnmounted(() => {
         <p v-if="settings.description" class="admin-renewal-description">{{ settings.description }}</p>
 
         <h4>1. เลือกแพ็ก</h4>
-        <div class="admin-renewal-tier-grid">
+        <p v-if="!visibleRenewalTiers.length && !activeSpecialPackages.length" class="muted">
+          ยังไม่มีแพ็กที่เปิดให้ต่ออายุ
+        </p>
+        <div v-if="visibleRenewalTiers.length" class="admin-renewal-tier-grid">
           <button
-            v-for="tier in renewalTiers"
+            v-for="tier in visibleRenewalTiers"
             :key="tier.key"
             type="button"
             class="admin-renewal-tier-card"
@@ -1194,8 +1241,8 @@ onUnmounted(() => {
                   <label>
                     แพ็กมาตรฐาน
                     <select v-model="editTier" class="admin-input">
-                      <option value="no_line">ไม่มีแจ้งเตือน LINE</option>
-                      <option value="with_line">มีแจ้งเตือน LINE</option>
+                      <option v-if="settings.tier_no_line_enabled !== false || editTier === 'no_line'" value="no_line">ไม่มีแจ้งเตือน LINE</option>
+                      <option v-if="settings.tier_with_line_enabled !== false || editTier === 'with_line'" value="with_line">มีแจ้งเตือน LINE</option>
                     </select>
                   </label>
                   <label>
@@ -1522,6 +1569,37 @@ onUnmounted(() => {
 
 .admin-renewal-tier-prices h4 {
   margin: 0 0 8px;
+}
+
+.admin-renewal-tier-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.admin-renewal-tier-edit-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border, #e8e0dc);
+  border-radius: 12px;
+  background: var(--color-surface, #fff);
+}
+
+.admin-renewal-tier-edit-card.off {
+  opacity: 0.72;
+}
+
+.admin-renewal-tier-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-renewal-tier-edit-head strong {
+  font-size: 14px;
 }
 
 .admin-renewal-tier-grid {

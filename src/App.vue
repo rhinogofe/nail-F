@@ -14,9 +14,10 @@ const route = useRoute()
 const auth = useAuthStore()
 const shopStore = useShopStore()
 const isBookingSiteRoute = computed(() => Boolean(route.meta.bookingSite))
+const isWideRoute = computed(() => Boolean(route.meta.wide))
 const isAdminRoute = computed(() => /\/admin$/.test(route.path) && !isBookingSiteRoute.value)
 const isNavRoute = computed(() =>
-  /\/(bookings|reviews|location|chat|profile)(\/|$)/.test(route.path),
+  /\/(bookings|reviews|location|chat|profile)(\/|$)/.test(route.path) || /\/(membership|prizes)$/.test(route.path),
 )
 const { updateAvailable, reload } = useAppUpdate()
 
@@ -79,6 +80,7 @@ watch(isBookingSiteRoute, () => {
       'app-shell--admin': isAdminRoute,
       'app-shell--nav': isNavRoute,
       'app-shell--booking-site': isBookingSiteRoute,
+      'app-shell--wide': isWideRoute,
     }"
   >
     <AppUpdateBanner :visible="updateAvailable" @reload="reload" />
@@ -106,7 +108,8 @@ watch(isBookingSiteRoute, () => {
   background: var(--color-background);
 }
 
-.app-shell--booking-site {
+.app-shell--booking-site,
+.app-shell--wide {
   max-width: none;
   width: 100%;
   height: auto;

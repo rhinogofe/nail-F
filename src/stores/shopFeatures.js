@@ -35,6 +35,8 @@ const FALLBACK_FEATURES = {
   feat_outside_push: true,
   feat_staff: true,
   feat_booking_site: true,
+  feat_membership: false,
+  feat_prize_draw: false,
 }
 
 export const useShopFeaturesStore = defineStore('shopFeatures', {
@@ -50,6 +52,8 @@ export const useShopFeaturesStore = defineStore('shopFeatures', {
     outsidePush: (state) => state.features.feat_outside_push !== false,
     staffEnabled: (state) => state.features.feat_staff !== false,
     bookingSiteEnabled: (state) => state.features.feat_booking_site !== false,
+    membershipEnabled: (state) => state.features.feat_membership === true,
+    prizeDrawEnabled: (state) => state.features.feat_prize_draw === true,
     tabEnabled: (state) => (tabKey) => {
       const map = {
         bookings: 'tab_bookings',

@@ -43,6 +43,13 @@ function bookingsPath() {
   return `/${shopSlug.value}/bookings`
 }
 
+function afterLoginPath() {
+  const value = String(route.query.redirect || '')
+  const prefix = `/${shopSlug.value}/`
+  if (value.startsWith(prefix) && !value.includes('://') && !value.startsWith('//')) return value
+  return bookingsPath()
+}
+
 function loginPath() {
   return `/${shopSlug.value}/login`
 }
@@ -62,7 +69,7 @@ onMounted(async () => {
     auth.setToken(token)
     try {
       await auth.fetchMe()
-      router.replace(bookingsPath())
+      router.replace(afterLoginPath())
     } catch {
       router.replace(loginPath())
     }
@@ -86,7 +93,7 @@ async function loginWithPhone() {
     const { data } = await api.post('/api/auth/phone-login', payload)
     auth.setToken(data.token)
     await auth.fetchMe()
-    router.replace(bookingsPath())
+    router.replace(afterLoginPath())
   } catch (error) {
     errorMessage.value = error?.response?.data?.error || 'เข้าสู่ระบบไม่สำเร็จ'
   } finally {

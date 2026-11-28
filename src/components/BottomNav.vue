@@ -25,6 +25,8 @@ const showAdminNav = computed(() => auth.canAccessShopAdmin(shopSlug.value))
 const showReviewsNav = computed(() => shopFeatures.navReviews)
 const showLocationNav = computed(() => shopFeatures.navLocation && ui.showShopLocationNav)
 const showChatNav = computed(() => shopFeatures.navChat)
+const showMembershipNav = computed(() => shopFeatures.membershipEnabled)
+const showPrizeNav = computed(() => shopFeatures.prizeDrawEnabled)
 const locationNavLabel = computed(() => ui.shopLocationNavLabel)
 
 function go(path) {
@@ -79,6 +81,28 @@ function go(path) {
       <i class="ti ti-message-circle" aria-hidden="true"></i>
       <span>แชท</span>
       <span v-if="unreadCount > 0" class="nav-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+    </button>
+    <button
+      v-if="showMembershipNav"
+      type="button"
+      class="nav-item"
+      :class="{ active: active === 'membership' }"
+      :aria-current="active === 'membership' ? 'page' : undefined"
+      @click="go('/membership')"
+    >
+      <i class="ti ti-id" aria-hidden="true"></i>
+      <span>เมมเบอร์</span>
+    </button>
+    <button
+      v-if="showPrizeNav"
+      type="button"
+      class="nav-item"
+      :class="{ active: active === 'prizes' }"
+      :aria-current="active === 'prizes' ? 'page' : undefined"
+      @click="go('/prizes')"
+    >
+      <i class="ti ti-gift" aria-hidden="true"></i>
+      <span>สุ่มรางวัล</span>
     </button>
     <button
       type="button"

@@ -18,6 +18,8 @@ import AdminSaveStatus from '../components/AdminSaveStatus.vue'
 import AdminCalendarStatChips from '../components/AdminCalendarStatChips.vue'
 import AdminCalendarLocationLegend from '../components/AdminCalendarLocationLegend.vue'
 import AdminBookingDaySchedulePanel from '../components/AdminBookingDaySchedulePanel.vue'
+import AdminMembershipPanel from '../components/AdminMembershipPanel.vue'
+import AdminPrizeDrawPanel from '../components/AdminPrizeDrawPanel.vue'
 import AdminNailBookingCalendar from '../components/AdminNailBookingCalendar.vue'
 import { useAutoSaveField } from '../composables/useAutoSaveField'
 import { createSerialQueue } from '../utils/serialQueue'
@@ -829,6 +831,8 @@ const adminTabs = [
   { key: 'revenue', label: 'สรุปยอด', icon: 'ti-report-money' },
   { key: 'services', label: 'บริการ', icon: 'ti-list-check' },
   { key: 'staff', label: 'ช่าง', icon: 'ti-users' },
+  { key: 'membership', label: 'เมมเบอร์', icon: 'ti-id' },
+  { key: 'prizes', label: 'สุ่มรางวัล', icon: 'ti-gift' },
   { key: 'settings', label: 'ตั้งค่า', icon: 'ti-settings' },
   { key: 'ui', label: 'UI', icon: 'ti-palette' },
   { key: 'blocks', label: 'เวลา', icon: 'ti-calendar-off' },
@@ -852,6 +856,8 @@ const visibleAdminTabs = computed(() =>
     if (tab.key === 'renewal' && !showRenewalTab.value) return false
     if (tab.key === 'features') return isSuperAdmin.value && shopSlug.value === 'default'
     if (tab.key === 'staff' && !shopFeaturesStore.staffEnabled) return false
+    if (tab.key === 'membership' && !shopFeaturesStore.membershipEnabled) return false
+    if (tab.key === 'prizes' && !shopFeaturesStore.prizeDrawEnabled) return false
     return shopFeaturesStore.tabEnabled(tab.key)
   })
 )
@@ -2779,23 +2785,11 @@ async function openBookingDay(iso) {
   date.value = iso
   status.value = ''
   loadBookings()
-  if (isMainShop.value) {
-    selectedDayHoursDate.value = iso
-    closeDayHourForm()
-    await loadDayHoursForDate(iso)
-  }
 }
 
 function closeBookingDay() {
   selectedBookingDate.value = ''
   bookings.value = []
-  if (isMainShop.value) {
-    closeDayHoursDate()
-  }
-}
-
-async function onBookingDayHoursStaffChange() {
-  await onDayHoursStaffChange()
 }
 
 async function reloadBookingViews({ silent = false } = {}) {
@@ -5841,60 +5835,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </button>
         </div>
 
-      <div
-        v-if="isMainShop"
-        class="booking-day-ops"
-      >
-        <label
-          v-if="shopFeaturesStore.staffEnabled && dayHoursStaffList.length"
-          class="admin-label-grow"
-          style="display:block;max-width:280px;margin-bottom:12px"
-        >
-          ตั้งเวลาให้
-          <select v-model="dayHoursStaffId" class="admin-input" @change="onBookingDayHoursStaffChange">
-            <option value="">ทั้งร้าน</option>
-            <option v-for="staff in dayHoursStaffList" :key="`bk-dh-${staff.id}`" :value="staff.id">
-              {{ staff.name }}
-            </option>
-          </select>
-        </label>
-        <AdminBookingDaySchedulePanel
-          compact
-          :hours="dayHoursForSelectedDate"
-          :empty-hint="dayHoursEmptyHint"
-          :staff-scoped="!!dayHoursStaffId"
-          :shop-closed="selectedDayShopClosed"
-          :day-closed="selectedDayClosed"
-          :form-open="dayHourFormOpen"
-          :editing-id="dayHourEditingId"
-          :can-add-more="dayHourCanAddMore"
-          :can-toggle-closure="canToggleSelectedDayClosure"
-          :closure-saving="dayClosureSaving"
-          :generating="dayHourGenerating"
-          :saving="dayHourSaving"
-          :start-hour="dayHourStartH"
-          :start-minute="dayHourStartM"
-          :end-hour="dayHourEndH"
-          :end-minute="dayHourEndM"
-          :start-hour-options="dayHourAvailableStartHours"
-          :start-minute-options="dayHourAvailableStartMinutes"
-          :end-hour-options="dayHourEndHourOptions"
-          :end-minute-options="dayHourEndMinuteOptions"
-          :format-range="formatDayHourRange"
-          @update:start-hour="dayHourStartH = $event"
-          @update:start-minute="dayHourStartM = $event"
-          @update:end-hour="dayHourEndH = $event"
-          @update:end-minute="dayHourEndM = $event"
-          @toggle-closure="toggleSelectedDayClosure"
-          @generate-full-day="generateFullDayHours"
-          @open-add="openDayHourForm"
-          @edit="openDayHourEdit"
-          @remove="removeDayHourEntry"
-          @save="saveDayHourEntry"
-          @cancel-form="closeDayHourForm"
-        />
-      </div>
-
       <div class="admin-filter-row">
         <label class="admin-filter-item">
           สถานะ
@@ -5921,7 +5861,17 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <strong>{{ bookingTimeRange(item) }}</strong>
               <span class="status-pill" :class="`status-pill--${item.status}`">{{ statusLabel(item.status) }}</span>
             </div>
-          <p class="muted">{{ item.user_name }}</p>
+          <p
+            class="muted"
+            :class="{
+              'member-visit-name': item.paid_via === 'membership_visits',
+              'member-credit-name': item.paid_via === 'membership_credits',
+            }"
+          >
+            {{ item.user_name }}
+            <span v-if="item.paid_via === 'membership_visits'" class="member-pay-tag">เมมเบอร์ครั้ง</span>
+            <span v-else-if="item.paid_via === 'membership_credits'" class="member-pay-tag">เมมเบอร์เครดิต</span>
+          </p>
           <p v-if="item.user_phone" class="muted">{{ item.user_phone }}</p>
           <p v-if="item.user_gmail" class="muted">{{ item.user_gmail }}</p>
           <p v-if="item.staff_name" class="muted booking-staff-tag"><i class="ti ti-user" aria-hidden="true"></i> {{ item.staff_name }}</p>
@@ -8163,6 +8113,14 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       </div>
     </section>
 
+    <section v-if="activeTab === 'membership'" class="admin-settings-section">
+      <AdminMembershipPanel :active="true" />
+    </section>
+
+    <section v-if="activeTab === 'prizes'" class="admin-settings-section">
+      <AdminPrizeDrawPanel :active="true" />
+    </section>
+
     <AdminManualPanel v-if="activeTab === 'manual'" />
 
     <AdminRenewalPanel
@@ -9422,6 +9380,23 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 </template>
 
 <style scoped>
+.member-visit-name {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+.member-credit-name {
+  color: #0f766e;
+  font-weight: 700;
+}
+.member-pay-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, white);
+  font-size: 12px;
+  font-weight: 700;
+}
 .admin-page {
   width: 100%;
   max-width: none;
@@ -10292,10 +10267,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   display: inline;
   margin-top: 0;
   margin-right: 4px;
-}
-
-.booking-day-ops {
-  margin: 0 0 16px;
 }
 
 .booking-cal-legend-closed {

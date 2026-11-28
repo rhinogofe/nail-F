@@ -88,6 +88,14 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  showIntro: {
+    type: Boolean,
+    default: true,
+  },
+  inlineEdit: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 const emit = defineEmits([
@@ -107,7 +115,7 @@ const emit = defineEmits([
 
 <template>
   <div class="admin-day-schedule" :class="{ 'admin-day-schedule--compact': compact }">
-    <div v-if="compact" class="admin-day-schedule-head">
+    <div v-if="compact && showIntro" class="admin-day-schedule-head">
       <h4 class="admin-subtitle">วันจอง / เวลาจอง</h4>
       <p class="muted">เปิด–ปิดรับคิววันนี้ และตั้งช่วงเวลาเฉพาะวัน · ไม่ต้องสลับแท็บเวลา</p>
     </div>
@@ -138,8 +146,11 @@ const emit = defineEmits([
       </div>
     </div>
 
-    <div v-if="formOpen && !editingId" class="day-hour-form card-inner">
-      <h4>เพิ่มช่วงเวลา</h4>
+    <div v-if="formOpen && (!editingId || inlineEdit)" class="day-hour-form card-inner">
+      <h4>{{ editingId ? 'แก้ไขช่วงเวลา' : 'เพิ่มช่วงเวลา' }}</h4>
+      <p v-if="editingId" class="muted day-hour-edit-note">
+        ถ้าขยายเวลาสิ้นสุด ช่วงถัดไปที่ต่อกันจะเลื่อนเวลาเริ่มให้อัตโนมัติ
+      </p>
       <div class="admin-form-grid admin-option-grid">
         <label>
           เริ่ม (ชม.)
@@ -198,7 +209,7 @@ const emit = defineEmits([
       </div>
     </div>
 
-    <div v-if="!formOpen || editingId" class="day-hour-actions">
+    <div v-if="!formOpen || (editingId && !inlineEdit)" class="day-hour-actions">
       <button
         v-if="canToggleClosure"
         type="button"
@@ -261,6 +272,26 @@ const emit = defineEmits([
 
 .day-hour-form {
   margin-top: 14px;
+}
+
+.day-hour-form .admin-option-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.day-hour-form .admin-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.day-hour-form .admin-form-row .btn {
+  flex: 1;
+  min-width: 120px;
+}
+
+.day-hour-edit-note {
+  margin: 0;
 }
 
 .day-hour-add-btn {

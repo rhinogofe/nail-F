@@ -8,6 +8,7 @@ import { useUnpaidCountdown } from '../composables/useUnpaidCountdown'
 import { useShopRoute } from '../composables/useShopRoute'
 import { useShopRealtime } from '../composables/useShopRealtime'
 import { useUiSettingsStore } from '../stores/uiSettings'
+import { useShopFeaturesStore } from '../stores/shopFeatures'
 import { formatUiText } from '../utils/formatUiText'
 import { dismissBlockingOverlays, scheduleOverlayCleanup } from '../utils/dismissBlockingOverlays'
 import { resolveUiImageUrl } from '../utils/resolveUiImageUrl'
@@ -18,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const { shopSlug, shopPath } = useShopRoute()
 const ui = useUiSettingsStore()
+const shopFeatures = useShopFeaturesStore()
 
 const bookingId = computed(() => route.params.bookingId)
 const bookingDate = computed(() => route.query.date || '-')
@@ -124,6 +126,59 @@ const isExpired = computed(() => {
 })
 
 const canPay = computed(() => bookingStatus.value === 'awaiting_payment' && !isExpired.value)
+const membershipOptions = ref([])
+const membershipPaying = ref(false)
+const membershipPayError = ref('')
+
+const membershipChoices = computed(() => membershipOptions.value
+  .filter((item) => item.status === 'active')
+  .map((item) => {
+    if (item.kind === 'visits') {
+      const remaining = Number(item.visits_remaining) || 0
+      return {
+        ...item,
+        canUse: remaining >= 1,
+        hint: `เหลือ ${remaining.toLocaleString('th-TH')} ครั้ง`,
+      }
+    }
+    const remaining = Number(item.credits_remaining) || 0
+    const enough = remaining >= depositAmount.value
+    return {
+      ...item,
+      canUse: enough,
+      hint: enough
+        ? `เหลือ ${remaining.toLocaleString('th-TH')} เครดิต`
+        : `เครดิตไม่พอ (เหลือ ${remaining.toLocaleString('th-TH')})`,
+    }
+  })
+  .filter((item) => (item.kind === 'visits' ? item.canUse : Number(item.credits_remaining) > 0)))
+
+async function loadMembershipOptions() {
+  membershipOptions.value = []
+  if (!shopFeatures.membershipEnabled || !canPay.value) return
+  try {
+    const { data } = await api.get('/api/membership/mine')
+    membershipOptions.value = data?.memberships || []
+  } catch {
+    membershipOptions.value = []
+  }
+}
+
+async function payWithMembership(item) {
+  if (!item?.canUse || membershipPaying.value) return
+  membershipPaying.value = true
+  membershipPayError.value = ''
+  try {
+    await api.post(`/api/bookings/${bookingId.value}/pay-with-membership`, {
+      membership_id: item.id,
+    })
+    router.replace(shopPath('/bookings'))
+  } catch (err) {
+    membershipPayError.value = err?.response?.data?.error || 'ใช้เมมเบอร์ไม่สำเร็จ'
+  } finally {
+    membershipPaying.value = false
+  }
+}
 
 const showSlipUpload = computed(() => {
   const raw = String(ui.get('ui_payment_slip_upload_enabled', '0')).trim().toLowerCase()
@@ -417,6 +472,7 @@ async function refreshPaymentLive() {
       if (showSlipUpload.value) await loadPaymentSlip()
     }
     await ui.fetch().catch(() => null)
+    await loadMembershipOptions()
   } catch {
     // keep current payment screen until next event
   }
@@ -477,6 +533,7 @@ onMounted(async () => {
   if (canPay.value) {
     await generateThaiQr()
     if (showSlipUpload.value) await loadPaymentSlip()
+    await loadMembershipOptions()
   }
 
   expiryTimer = setInterval(async () => {
@@ -563,6 +620,26 @@ onUnmounted(() => {
           <i class="ti ti-hourglass-low" aria-hidden="true"></i>
           ชำระภายใน {{ countdownText }}
         </p>
+      </section>
+
+      <section v-if="membershipChoices.length" class="member-pay">
+        <h2>ใช้เมมเบอร์ หรือจ่ายปกติ</h2>
+        <button
+          v-for="item in membershipChoices"
+          :key="item.id"
+          type="button"
+          class="member-choice"
+          :disabled="!item.canUse || membershipPaying"
+          @click="payWithMembership(item)"
+        >
+          <span>
+            <strong>{{ item.kind === 'visits' ? 'ใช้จำนวนครั้ง' : 'จ่ายด้วยเครดิต' }}</strong>
+            <small>{{ item.package_name }} · {{ item.hint }}</small>
+          </span>
+          <i class="ti ti-chevron-right" aria-hidden="true"></i>
+        </button>
+        <p v-if="membershipPayError" class="member-pay-error">{{ membershipPayError }}</p>
+        <p class="muted member-pay-or">หรือจ่ายปกติด้านล่าง</p>
       </section>
 
       <section v-if="qrCodeImage" class="qr-panel">
@@ -708,6 +785,45 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.member-pay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+.member-pay h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.member-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  font: inherit;
+  cursor: pointer;
+}
+.member-choice small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-text-muted);
+}
+.member-choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.member-pay-or { margin: 0; }
+.member-pay-error {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--text-caption);
+}
 .payment-page {
   padding-bottom: max(var(--space-4), var(--bottom-nav-safe));
 }

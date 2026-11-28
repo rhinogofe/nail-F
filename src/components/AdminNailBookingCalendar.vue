@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import api from '../api/axios'
 import Swal from 'sweetalert2'
+import AdminBookingDaySchedulePanel from './AdminBookingDaySchedulePanel.vue'
 import { BOOKING_STATUS, bookingStatusLabel } from '../constants/bookingStatus'
 import {
   normalizeShopOpenHour,
@@ -14,6 +15,12 @@ import {
   slotStartMinutes,
   slotEndMinutes,
   slotLabel,
+  formatHmLabel,
+  toMinutesFromHm,
+  availableStartHoursForDay,
+  availableStartMinutesForHour,
+  maxEndMinutesForDayHourStart,
+  maxEndMinutesForDayHourEdit,
 } from '../utils/bookingSlots'
 import {
   CAL_ROW_H,
@@ -65,6 +72,20 @@ const minGapEnabled = ref(false)
 const minGapMinutes = ref(60)
 const detail = ref(null)
 const dayPanel = ref(null)
+const hoursEditorDay = ref('')
+const dayHourFormOpen = ref(false)
+const dayHourEditingId = ref(null)
+const dayHourEditOriginalEndM = ref(null)
+const dayHourStartH = ref(9)
+const dayHourStartM = ref(0)
+const dayHourEndH = ref(10)
+const dayHourEndM = ref(0)
+const dayHourSaving = ref(false)
+const dayHourGenerating = ref(false)
+const dayHourError = ref('')
+const dayHourNotice = ref('')
+const hourOptions = Array.from({ length: 24 }, (_, i) => i)
+const minuteOptions = Array.from({ length: 60 }, (_, i) => i)
 const staffFilter = ref('')
 const staffList = ref([])
 const staffInitialized = ref(false)
@@ -148,6 +169,20 @@ function openLabelParts(label) {
   const m = raw.match(/^(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/)
   if (m) return { start: m[1], end: m[2] }
   return { start: raw, end: '' }
+}
+
+function membershipPayLabel(item) {
+  if (item?.paid_via === 'membership_visits') return 'เมมเบอร์ครั้ง'
+  if (item?.paid_via === 'membership_credits') return 'เมมเบอร์เครดิต'
+  return ''
+}
+
+function isVisitMember(item) {
+  return item?.paid_via === 'membership_visits'
+}
+
+function isCreditMember(item) {
+  return item?.paid_via === 'membership_credits'
 }
 
 function kindOf(status) {
@@ -665,6 +700,8 @@ function selectStaff(id) {
 function openBookingDetail(item, day, event) {
   event?.stopPropagation?.()
   dayPanel.value = null
+  hoursEditorDay.value = ''
+  closeDayHourForm()
   detail.value = {
     ...item,
     day: day || formatDateKey(item.booking_date),
@@ -684,6 +721,8 @@ function bookingsInHour(day, hour) {
 
 function openEmptyPanel(day, hour) {
   detail.value = null
+  hoursEditorDay.value = ''
+  closeDayHourForm()
   dayPanel.value = {
     day,
     hour,
@@ -710,6 +749,10 @@ function refreshDayPanel() {
 function closeDrawer() {
   detail.value = null
   dayPanel.value = null
+  hoursEditorDay.value = ''
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+  closeDayHourForm()
 }
 
 function canDragBooking(item) {
@@ -993,11 +1036,11 @@ async function unblockHour() {
   }
 }
 
-async function toggleDayClosure() {
-  if (!dayPanel.value || saving.value) return
-  const day = dayPanel.value.day
+async function toggleDayClosure(dayArg) {
+  const day = typeof dayArg === 'string' ? dayArg : dayPanel.value?.day
+  if (!day || saving.value) return
   const meta = closedDayMeta.value[day] || { shop: false, staff: false }
-  const closing = !dayPanel.value.closedDay
+  const closing = !closedDays.value[day]
   const forStaff = Boolean(staffFilter.value)
 
   // แท็บช่างเห็นวันปิดทั้งร้าน — ต้องไปแท็บทั้งร้านเพื่อเปิด
@@ -1055,6 +1098,304 @@ function requestAdd() {
 const selectedStaffName = computed(() => {
   if (!staffFilter.value) return 'ทั้งร้าน'
   return activeStaffList.value.find((s) => String(s.id) === String(staffFilter.value))?.name || 'ช่าง'
+})
+
+function dayHoursRequestParams(extra = {}) {
+  const params = { ...extra }
+  if (staffFilter.value) params.staff_id = staffFilter.value
+  return params
+}
+
+const editorHours = computed(() => {
+  if (!hoursEditorDay.value) return []
+  return (dayHoursByDate.value.get(hoursEditorDay.value) || [])
+    .map((row) => ({
+      ...row,
+      start_hour: Number(row.start_hour),
+      start_minute: Number(row.start_minute ?? 0),
+      end_hour: Number(row.end_hour),
+      end_minute: Number(row.end_minute ?? 0),
+    }))
+    .sort(
+      (a, b) =>
+        toMinutesFromHm(a.start_hour, a.start_minute) - toMinutesFromHm(b.start_hour, b.start_minute)
+    )
+})
+
+const editorMeta = computed(() => closedDayMeta.value[hoursEditorDay.value] || { shop: false, staff: false })
+const editorShopClosed = computed(() => Boolean(editorMeta.value.shop))
+const editorStaffClosed = computed(() => Boolean(staffFilter.value) && Boolean(editorMeta.value.staff))
+const editorDayClosed = computed(() => editorShopClosed.value || editorStaffClosed.value)
+const canToggleEditorClosure = computed(() => !staffFilter.value || !editorShopClosed.value)
+
+const editorEmptyHint = computed(() => {
+  if (editorShopClosed.value) return 'วันนี้ทั้งร้านไม่รับคิว'
+  if (editorStaffClosed.value) return 'ช่างคนนี้ไม่รับคิววันนี้'
+  if (!staffFilter.value) return 'วันนี้ใช้เวลาเปิด-ปิดปกติ กดเพิ่มช่วงเวลาเพื่อตั้งเวลาเฉพาะวันนี้'
+  return `วันนี้ยังใช้เวลาของทั้งร้าน จนกว่าจะตั้งเวลาของ${selectedStaffName.value}`
+})
+
+const dayHoursExceptEditing = computed(() => {
+  if (!dayHourEditingId.value) return editorHours.value
+  return editorHours.value.filter((item) => item.id !== dayHourEditingId.value)
+})
+
+const dayHourAvailableStartHours = computed(() => availableStartHoursForDay(dayHoursExceptEditing.value))
+const dayHourAvailableStartMinutes = computed(() =>
+  availableStartMinutesForHour(dayHourStartH.value, dayHoursExceptEditing.value)
+)
+const dayHourCanAddMore = computed(() => dayHourAvailableStartHours.value.length > 0)
+
+const dayHourMaxEndM = computed(() => {
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  if (dayHourEditingId.value != null && dayHourEditOriginalEndM.value != null) {
+    return maxEndMinutesForDayHourEdit(startM, dayHoursExceptEditing.value, {
+      editingId: dayHourEditingId.value,
+      originalEndM: dayHourEditOriginalEndM.value,
+      allWindows: editorHours.value,
+    })
+  }
+  return maxEndMinutesForDayHourStart(startM, dayHoursExceptEditing.value)
+})
+
+const dayHourEndHourOptions = computed(() => {
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const maxEndM = dayHourMaxEndM.value
+  return hourOptions.filter((h) => {
+    const hourStartM = h * 60
+    const hourEndM = h * 60 + 59
+    return hourEndM > startM && hourStartM <= maxEndM && h <= 23
+  })
+})
+
+const dayHourEndMinuteOptions = computed(() => {
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const maxEndM = dayHourMaxEndM.value
+  const endH = dayHourEndH.value
+  return minuteOptions.filter((m) => {
+    const endM = toMinutesFromHm(endH, m)
+    return endM > startM && endM <= maxEndM
+  })
+})
+
+function defaultDayHourEndFromStart(startM, maxEndM) {
+  const preferred = startM + 60
+  if (preferred <= maxEndM) return preferred
+  if (maxEndM > startM) return maxEndM
+  return Math.min(startM + 1, maxEndM)
+}
+
+function applyDayHourEndMinutes(endM) {
+  dayHourEndH.value = Math.floor(endM / 60)
+  dayHourEndM.value = endM % 60
+}
+
+function syncDayHourEndAfterStartChange() {
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const maxEndM = dayHourMaxEndM.value
+  const endM = toMinutesFromHm(dayHourEndH.value, dayHourEndM.value)
+  if (endM <= startM || endM > maxEndM) {
+    applyDayHourEndMinutes(defaultDayHourEndFromStart(startM, maxEndM))
+  }
+}
+
+function clampDayHourEndAfterStart() {
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const maxEndM = dayHourMaxEndM.value
+  const endM = toMinutesFromHm(dayHourEndH.value, dayHourEndM.value)
+  if (endM <= startM || endM > maxEndM) {
+    applyDayHourEndMinutes(defaultDayHourEndFromStart(startM, maxEndM))
+    return
+  }
+  const allowedMinutes = dayHourEndMinuteOptions.value
+  if (!allowedMinutes.includes(dayHourEndM.value)) {
+    dayHourEndM.value = allowedMinutes[0] ?? 0
+  }
+  const allowedHours = dayHourEndHourOptions.value
+  if (!allowedHours.includes(dayHourEndH.value)) {
+    dayHourEndH.value = allowedHours[0] ?? 23
+    clampDayHourEndAfterStart()
+  }
+}
+
+function formatDayHourRange(item) {
+  return `${formatHmLabel(item.start_hour, item.start_minute ?? 0)} – ${formatHmLabel(item.end_hour, item.end_minute ?? 0)}`
+}
+
+function closeDayHourForm() {
+  dayHourFormOpen.value = false
+  dayHourEditingId.value = null
+  dayHourEditOriginalEndM.value = null
+}
+
+function openDayHoursEditor(day) {
+  if (!day || saving.value || dayHourSaving.value) return
+  detail.value = null
+  dayPanel.value = null
+  hoursEditorDay.value = day
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+  closeDayHourForm()
+}
+
+function openDayHourForm() {
+  dayHourEditingId.value = null
+  dayHourEditOriginalEndM.value = null
+  const available = dayHourAvailableStartHours.value
+  if (!available.length) {
+    dayHourError.value = 'ไม่มีช่วงเวลาว่างเหลือในวันนี้'
+    return
+  }
+  dayHourStartH.value = available[0]
+  dayHourStartM.value = availableStartMinutesForHour(available[0], dayHoursExceptEditing.value)[0] ?? 0
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const maxEndM = maxEndMinutesForDayHourStart(startM, dayHoursExceptEditing.value)
+  applyDayHourEndMinutes(defaultDayHourEndFromStart(startM, maxEndM))
+  dayHourFormOpen.value = true
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+}
+
+function openDayHourEdit(item) {
+  dayHourEditingId.value = item.id
+  dayHourEditOriginalEndM.value = toMinutesFromHm(item.end_hour, item.end_minute ?? 0)
+  dayHourStartH.value = item.start_hour
+  dayHourStartM.value = item.start_minute ?? 0
+  dayHourEndH.value = item.end_hour
+  dayHourEndM.value = item.end_minute ?? 0
+  dayHourFormOpen.value = true
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+}
+
+async function reloadAfterDayHourChange() {
+  await load()
+  emit('changed')
+}
+
+async function generateFullDayHours() {
+  if (!hoursEditorDay.value || dayHourGenerating.value) return
+  let replace = false
+  if (editorHours.value.length) {
+    const ok = await swal.fire({
+      title: 'แทนที่ช่วงเวลาทั้งวัน?',
+      text: 'จะลบช่วงเวลาเดิมแล้วสร้างใหม่ตามเวลาเปิด-ปิดปกติและความยาวคิว',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'สร้างใหม่',
+      cancelButtonText: 'ยกเลิก',
+    })
+    if (!ok.isConfirmed) return
+    replace = true
+  }
+  dayHourGenerating.value = true
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+  try {
+    const { data } = await api.post('/api/admin/day-hours/generate-full-day', {
+      schedule_date: hoursEditorDay.value,
+      replace,
+      ...dayHoursRequestParams(),
+    })
+    dayHourNotice.value = `สร้างช่วงเวลาทั้งวัน ${data.count} รายการแล้ว`
+    closeDayHourForm()
+    await reloadAfterDayHourChange()
+  } catch (err) {
+    dayHourError.value = err?.response?.data?.error || 'สร้างช่วงเวลาทั้งวันไม่สำเร็จ'
+  } finally {
+    dayHourGenerating.value = false
+  }
+}
+
+async function saveDayHourEntry() {
+  if (!hoursEditorDay.value || dayHourSaving.value) return
+  const startM = toMinutesFromHm(dayHourStartH.value, dayHourStartM.value)
+  const endM = toMinutesFromHm(dayHourEndH.value, dayHourEndM.value)
+  if (endM <= startM) {
+    dayHourError.value = 'เวลาสิ้นสุดต้องหลังเวลาเริ่ม'
+    return
+  }
+  if (endM > toMinutesFromHm(23, 59)) {
+    dayHourError.value = 'เวลาสิ้นสุดต้องไม่เกิน 23:59'
+    return
+  }
+  dayHourSaving.value = true
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+  try {
+    if (dayHourEditingId.value) {
+      const { data } = await api.patch(`/api/admin/day-hours/${dayHourEditingId.value}`, {
+        start_hour: dayHourStartH.value,
+        start_minute: dayHourStartM.value,
+        end_hour: dayHourEndH.value,
+        end_minute: dayHourEndM.value,
+      })
+      dayHourNotice.value = data.cascaded
+        ? 'บันทึกแล้ว · เลื่อนช่วงถัดไปให้อัตโนมัติ'
+        : 'บันทึกช่วงเวลาแล้ว'
+    } else {
+      await api.post('/api/admin/day-hours', {
+        schedule_date: hoursEditorDay.value,
+        start_hour: dayHourStartH.value,
+        start_minute: dayHourStartM.value,
+        end_hour: dayHourEndH.value,
+        end_minute: dayHourEndM.value,
+        ...dayHoursRequestParams(),
+      })
+      dayHourNotice.value = 'บันทึกช่วงเวลาจองแล้ว'
+    }
+    closeDayHourForm()
+    await reloadAfterDayHourChange()
+  } catch (err) {
+    dayHourError.value = err?.response?.data?.error || 'บันทึกช่วงเวลาไม่สำเร็จ'
+  } finally {
+    dayHourSaving.value = false
+  }
+}
+
+async function removeDayHourEntry(id) {
+  const ok = await swal.fire({
+    title: 'ยืนยันลบช่วงเวลา',
+    text: 'ลบช่วงเวลาจองนี้ใช่ไหม',
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'ลบ',
+    cancelButtonText: 'ยกเลิก',
+  })
+  if (!ok.isConfirmed) return
+  dayHourError.value = ''
+  dayHourNotice.value = ''
+  try {
+    await api.delete(`/api/admin/day-hours/${id}`)
+    dayHourNotice.value = 'ลบช่วงเวลาแล้ว'
+    closeDayHourForm()
+    await reloadAfterDayHourChange()
+  } catch (err) {
+    dayHourError.value = err?.response?.data?.error || 'ลบช่วงเวลาไม่สำเร็จ'
+  }
+}
+
+watch(dayHourStartH, () => {
+  if (!dayHourFormOpen.value) return
+  const allowed = dayHourAvailableStartMinutes.value
+  if (!allowed.includes(dayHourStartM.value)) {
+    dayHourStartM.value = allowed[0] ?? 0
+  }
+  syncDayHourEndAfterStartChange()
+})
+
+watch(dayHourStartM, () => {
+  if (!dayHourFormOpen.value) return
+  const allowed = dayHourAvailableStartMinutes.value
+  if (!allowed.includes(dayHourStartM.value)) {
+    dayHourStartM.value = allowed[0] ?? 0
+  }
+  syncDayHourEndAfterStartChange()
+})
+
+watch(dayHourEndH, () => {
+  if (!dayHourFormOpen.value) return
+  clampDayHourEndAfterStart()
 })
 
 function requestEdit() {
@@ -1218,6 +1559,22 @@ defineExpose({ reload: load, closeDrawer })
             <small class="month">{{ monthLabel(day, index) }}</small>
             <b>{{ day.slice(8) }}</b>
             <small>{{ weekday(day) }}</small>
+            <button
+              type="button"
+              class="day-hours-btn"
+              :class="{
+                on: (dayHoursByDate.get(day) || []).length > 0,
+                current: hoursEditorDay === day,
+              }"
+              :disabled="loading || saving"
+              :aria-pressed="hoursEditorDay === day"
+              aria-label="แก้ไขเวลาทั้งวัน"
+              title="แก้ไขเวลาทั้งวัน"
+              @click.stop="openDayHoursEditor(day)"
+            >
+              <span>แก้ไข</span>
+              <span>เวลา</span>
+            </button>
           </div>
         </div>
 
@@ -1302,7 +1659,7 @@ defineExpose({ reload: load, closeDrawer })
               ]"
               :style="bar.style"
               :draggable="canDragBooking(bar.item)"
-              :title="`${timeLabel(bar.item)} ${bar.item.user_name || ''}`"
+              :title="`${timeLabel(bar.item)} ${bar.item.user_name || ''} ${membershipPayLabel(bar.item)}`"
               @dragstart="onDragStart(bar.item, col.day, $event)"
               @dragend="onDragEnd"
               @dragover="onDayDragOver(col.day, $event)"
@@ -1314,8 +1671,9 @@ defineExpose({ reload: load, closeDrawer })
                   <span>{{ bar.time.start }}</span>
                   <span v-if="bar.time.end">–{{ bar.time.end }}</span>
                 </span>
-                <span class="guest-who">
+                <span class="guest-who" :class="{ 'member-visit-name': isVisitMember(bar.item), 'member-credit-name': isCreditMember(bar.item) }">
                   {{ bar.item.user_name || '-' }}
+                  <template v-if="membershipPayLabel(bar.item)"> · {{ membershipPayLabel(bar.item) }}</template>
                   <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
                 </span>
               </span>
@@ -1334,6 +1692,8 @@ defineExpose({ reload: load, closeDrawer })
       <span><i class="booked"></i>{{ BOOKING_STATUS.pending.label }}</span>
       <span><i class="unconfirmed"></i>{{ BOOKING_STATUS.awaiting_payment.label }}</span>
       <span><i class="done"></i>{{ BOOKING_STATUS.done.label }}</span>
+      <span class="member-visit-name">ชื่อน้ำเงิน = เมมเบอร์ครั้ง</span>
+      <span class="member-credit-name">ชื่อเขียว = เมมเบอร์เครดิต</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
         ช่องเขียว = ว่างจองได้เหมือนหน้าลูกค้า · ลากคิวไปวางบนช่องเขียวเท่านั้น · แต่ละวันช่องเวลาอาจไม่เหมือนกัน
@@ -1341,17 +1701,27 @@ defineExpose({ reload: load, closeDrawer })
     </footer>
 
     <Transition name="drawer">
-      <div v-if="detail || dayPanel" class="drawer-wrap" @click.self="closeDrawer">
-        <aside class="drawer" role="dialog" aria-modal="true">
+      <div v-if="detail || dayPanel || hoursEditorDay" class="drawer-wrap" @click.self="closeDrawer">
+        <aside class="drawer" role="dialog" aria-modal="true" :aria-labelledby="hoursEditorDay ? 'day-hours-editor-title' : undefined">
           <header class="drawer-head">
             <div>
-              <span v-if="detail" class="chip" :class="detail.kind">{{ kindLabel[detail.kind] }}</span>
-              <span v-else class="chip" :class="dayPanel.blocked || dayPanel.closedDay ? 'ooo' : 'new'">
-                {{ dayPanel.blocked || dayPanel.closedDay ? 'ปิดไม่ให้จอง' : (dayPanel.past ? 'ย้อนหลัง' : 'ว่าง') }}
-              </span>
-              <h3>{{ detail ? (detail.user_name || 'คิว') : `${pad2(dayPanel.hour)}:00` }}</h3>
-              <p v-if="detail">{{ timeLabel(detail) }} · {{ detail.day }}</p>
-              <p v-else>{{ dayPanel.day }} · จัดการคิว / ปิดเวลา</p>
+              <template v-if="detail">
+                <span class="chip" :class="detail.kind">{{ kindLabel[detail.kind] }}</span>
+                <h3 :class="{ 'member-visit-name': isVisitMember(detail), 'member-credit-name': isCreditMember(detail) }">{{ detail.user_name || 'คิว' }}</h3>
+                <p>{{ timeLabel(detail) }} · {{ detail.day }}</p>
+              </template>
+              <template v-else-if="hoursEditorDay">
+                <span class="chip new">เวลาจอง</span>
+                <h3 id="day-hours-editor-title">แก้ไขเวลาทั้งวัน</h3>
+                <p>{{ hoursEditorDay }} · {{ selectedStaffName }}</p>
+              </template>
+              <template v-else>
+                <span class="chip" :class="dayPanel.blocked || dayPanel.closedDay ? 'ooo' : 'new'">
+                  {{ dayPanel.blocked || dayPanel.closedDay ? 'ปิดไม่ให้จอง' : (dayPanel.past ? 'ย้อนหลัง' : 'ว่าง') }}
+                </span>
+                <h3>{{ pad2(dayPanel.hour) }}:00</h3>
+                <p>{{ dayPanel.day }} · จัดการคิว / ปิดเวลา</p>
+              </template>
             </div>
             <button type="button" class="icon-btn" aria-label="ปิด" @click="closeDrawer">✕</button>
           </header>
@@ -1359,8 +1729,9 @@ defineExpose({ reload: load, closeDrawer })
           <div class="drawer-body">
             <template v-if="detail">
               <section class="card">
-                <p class="guest-name">{{ detail.user_name || '-' }}</p>
+                <p class="guest-name" :class="{ 'member-visit-name': isVisitMember(detail), 'member-credit-name': isCreditMember(detail) }">{{ detail.user_name || '-' }}</p>
                 <dl>
+                  <div v-if="membershipPayLabel(detail)"><dt>ชำระ</dt><dd>{{ membershipPayLabel(detail) }}</dd></div>
                   <div><dt>สถานะ</dt><dd>{{ bookingStatusLabel(detail.status) }}</dd></div>
                   <div><dt>เวลา</dt><dd>{{ timeLabel(detail) }}</dd></div>
                   <div><dt>วันที่</dt><dd>{{ detail.day }}</dd></div>
@@ -1418,6 +1789,12 @@ defineExpose({ reload: load, closeDrawer })
                       : 'เปิดรับคิวทั้งวันอีกครั้ง')
                     : (staffFilter ? 'ปิดไม่รับคิวทั้งวันของช่างนี้' : 'ปิดไม่รับคิวทั้งวัน')
                 }}</button>
+                <button
+                  type="button"
+                  class="btn ghost wide"
+                  :disabled="saving"
+                  @click="openDayHoursEditor(dayPanel.day)"
+                >แก้ไขเวลาทั้งวัน</button>
               </section>
 
               <section v-if="dayPanel.bookings?.length" class="card">
@@ -1425,12 +1802,55 @@ defineExpose({ reload: load, closeDrawer })
                 <ul class="lines">
                   <li v-for="item in dayPanel.bookings" :key="item.id">
                     <button type="button" class="link" @click="openBookingDetail(item, dayPanel.day)">
-                      {{ timeLabel(item) }} · {{ item.user_name || '-' }}
+                      {{ timeLabel(item) }} · <span :class="{ 'member-visit-name': isVisitMember(item), 'member-credit-name': isCreditMember(item) }">{{ item.user_name || '-' }}</span>
+                      <small v-if="membershipPayLabel(item)">{{ membershipPayLabel(item) }}</small>
                       <small>{{ bookingStatusLabel(item.status) }}</small>
                     </button>
                   </li>
                 </ul>
               </section>
+            </template>
+
+            <template v-else-if="hoursEditorDay">
+              <p v-if="dayHourNotice" class="note ok">{{ dayHourNotice }}</p>
+              <p v-if="dayHourError" class="note warn">{{ dayHourError }}</p>
+              <AdminBookingDaySchedulePanel
+                compact
+                inline-edit
+                :show-intro="false"
+                :hours="editorHours"
+                :empty-hint="editorEmptyHint"
+                :staff-scoped="!!staffFilter"
+                :shop-closed="editorShopClosed"
+                :day-closed="editorDayClosed"
+                :form-open="dayHourFormOpen"
+                :editing-id="dayHourEditingId"
+                :can-add-more="dayHourCanAddMore"
+                :can-toggle-closure="canToggleEditorClosure"
+                :closure-saving="saving"
+                :generating="dayHourGenerating"
+                :saving="dayHourSaving"
+                :start-hour="dayHourStartH"
+                :start-minute="dayHourStartM"
+                :end-hour="dayHourEndH"
+                :end-minute="dayHourEndM"
+                :start-hour-options="dayHourAvailableStartHours"
+                :start-minute-options="dayHourAvailableStartMinutes"
+                :end-hour-options="dayHourEndHourOptions"
+                :end-minute-options="dayHourEndMinuteOptions"
+                :format-range="formatDayHourRange"
+                @update:start-hour="dayHourStartH = $event"
+                @update:start-minute="dayHourStartM = $event"
+                @update:end-hour="dayHourEndH = $event"
+                @update:end-minute="dayHourEndM = $event"
+                @toggle-closure="toggleDayClosure(hoursEditorDay)"
+                @generate-full-day="generateFullDayHours"
+                @open-add="openDayHourForm"
+                @edit="openDayHourEdit"
+                @remove="removeDayHourEntry"
+                @save="saveDayHourEntry"
+                @cancel-form="closeDayHourForm"
+              />
             </template>
           </div>
 
@@ -1480,7 +1900,10 @@ defineExpose({ reload: load, closeDrawer })
                 @click="requestDelete"
               >ลบ</button>
             </template>
-            <template v-else>
+            <template v-else-if="hoursEditorDay">
+              <button type="button" class="btn ghost" @click="closeDrawer">ปิด</button>
+            </template>
+            <template v-else-if="dayPanel">
               <button type="button" class="btn ghost" @click="closeDrawer">ปิด</button>
               <button
                 type="button"
@@ -1597,6 +2020,46 @@ defineExpose({ reload: load, closeDrawer })
 .day-head.past { background: #f3f1ea; }
 .day-head.today { background: #0a5a96; color: #fff; }
 .day-head.today small { color: #dbeafb; }
+.day-hours-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 4px;
+  min-height: 28px;
+  padding: 2px 1px;
+  border: 1px solid #c5d4e6;
+  border-radius: 7px;
+  background: #fff;
+  color: #0a5a96;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.day-hours-btn:hover:not(:disabled) { background: #e7eef8; }
+.day-hours-btn:focus-visible { outline: 2px solid #0a5a96; outline-offset: 1px; }
+.day-hours-btn:disabled { opacity: 0.5; cursor: default; }
+.day-hours-btn.on {
+  background: #0a5a96;
+  border-color: #0a5a96;
+  color: #fff;
+}
+.day-head.today .day-hours-btn {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.75);
+}
+.day-head.today .day-hours-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.day-head.today .day-hours-btn.on {
+  background: #fff;
+  color: #0a5a96;
+  border-color: #fff;
+}
+.day-head.today .day-hours-btn:focus-visible { outline-color: #fff; }
+.day-hours-btn.current { box-shadow: inset 0 0 0 1px currentColor; }
 
 .cal-body { display: flex; position: relative; }
 .time-rail {
@@ -1697,6 +2160,16 @@ defineExpose({ reload: load, closeDrawer })
   text-overflow: ellipsis;
   font-weight: 600;
   opacity: .92;
+}
+.member-visit-name,
+.guest-who.member-visit-name {
+  color: #1d4ed8;
+  font-weight: 700;
+}
+.member-credit-name,
+.guest-who.member-credit-name {
+  color: #0f766e;
+  font-weight: 700;
 }
 .bar[draggable="true"] { cursor: grab; }
 .bar[draggable="true"]:active { cursor: grabbing; }
