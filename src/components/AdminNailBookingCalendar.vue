@@ -1259,7 +1259,10 @@ defineExpose({ reload: load, closeDrawer })
               @dragover="onDayDragOver(col.day, $event)"
               @drop="onDayDrop(col.day, $event)"
             >
-              <span class="guest">ว่าง {{ open.label }}</span>
+              <span class="guest">
+                <span class="guest-time">ว่าง</span>
+                <span class="guest-who">{{ open.label }}</span>
+              </span>
             </div>
 
             <div
@@ -1283,8 +1286,11 @@ defineExpose({ reload: load, closeDrawer })
               @click.stop="openBookingDetail(bar.item, col.day, $event)"
             >
               <span class="guest">
-                {{ timeLabel(bar.item) }} {{ bar.item.user_name || '-' }}
-                <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+                <span class="guest-time">{{ timeLabel(bar.item) }}</span>
+                <span class="guest-who">
+                  {{ bar.item.user_name || '-' }}
+                  <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+                </span>
               </span>
             </div>
 
@@ -1633,9 +1639,32 @@ defineExpose({ reload: load, closeDrawer })
 .bar:hover { box-shadow: 0 0 0 2px rgba(10, 90, 150, .28); z-index: 3; }
 .guest {
   min-width: 0; max-width: 100%; box-sizing: border-box;
-  padding: 0 6px; overflow: hidden; text-overflow: ellipsis;
+  padding: 1px 6px; overflow: hidden;
   font-size: 11px; font-weight: 700; color: #142033;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0;
+  line-height: 1.15;
+  white-space: normal;
+}
+.guest-time {
+  display: block;
+  max-width: 100%;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.guest-who {
+  display: block;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  opacity: .92;
 }
 .bar[draggable="true"] { cursor: grab; }
 .bar[draggable="true"]:active { cursor: grabbing; }
@@ -1788,7 +1817,12 @@ defineExpose({ reload: load, closeDrawer })
   }
   .guest {
     font-size: 10px;
-    padding: 0 4px;
+    padding: 1px 4px;
+    gap: 1px;
+  }
+  .guest-time,
+  .guest-who {
+    font-size: 10px;
   }
   .cal-legend small {
     display: none;

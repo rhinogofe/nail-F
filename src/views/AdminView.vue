@@ -825,7 +825,7 @@ function queueBookingUserSearch(target) {
 
 const adminTabs = [
   { key: 'bookings', label: 'จัดการคิว', icon: 'ti-calendar' },
-  { key: 'calendar', label: 'ปฏิทินจอง', icon: 'ti-layout-board', mainShopOnly: true },
+  { key: 'calendar', label: 'ปฏิทินจอง', icon: 'ti-layout-board' },
   { key: 'revenue', label: 'สรุปยอด', icon: 'ti-report-money' },
   { key: 'services', label: 'บริการ', icon: 'ti-list-check' },
   { key: 'staff', label: 'ช่าง', icon: 'ti-users' },

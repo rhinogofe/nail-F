@@ -6,6 +6,7 @@ const FALLBACK_FEATURES = {
   nav_location: true,
   nav_chat: true,
   tab_bookings: true,
+  tab_calendar: true,
   tab_revenue: true,
   tab_services: true,
   tab_settings: true,
@@ -52,6 +53,7 @@ export const useShopFeaturesStore = defineStore('shopFeatures', {
     tabEnabled: (state) => (tabKey) => {
       const map = {
         bookings: 'tab_bookings',
+        calendar: 'tab_calendar',
         revenue: 'tab_revenue',
         services: 'tab_services',
         settings: 'tab_settings',
