@@ -1692,11 +1692,12 @@ defineExpose({ reload: load, closeDrawer })
       <span><i class="booked"></i>{{ BOOKING_STATUS.pending.label }}</span>
       <span><i class="unconfirmed"></i>{{ BOOKING_STATUS.awaiting_payment.label }}</span>
       <span><i class="done"></i>{{ BOOKING_STATUS.done.label }}</span>
+      <span><i class="past"></i>จบแล้ว · เลยวันนี้</span>
       <span class="member-visit-name">ชื่อน้ำเงิน = เมมเบอร์ครั้ง</span>
       <span class="member-credit-name">ชื่อเขียว = เมมเบอร์เครดิต</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
-        ช่องเขียวอ่อน = ว่างจองได้เหมือนหน้าลูกค้า · แถบเขียว = รอให้บริการ · แถบเหลืองอ่อน = รอชำระ · ลากคิวไปวางบนช่องว่างเท่านั้น
+        เขียวอ่อน = ว่าง · เหลือง = รอทำ · น้ำเงิน = รอชำระ · เขียวเข้ม = จบคิว · น้ำตาล = จบแล้วและเลยวันนี้ · ลากคิวไปวางบนช่องว่างเท่านั้น
       </small>
     </footer>
 
@@ -1921,18 +1922,21 @@ defineExpose({ reload: load, closeDrawer })
 
 <style scoped>
 .pms-cal {
-  --q-booked: #DCEEDE;
-  --q-booked-line: #7EB492;
-  --q-done: #C8E4D2;
-  --q-done-line: #6AA97E;
-  --q-wait: #F8F1DC;
-  --q-wait-line: #E0C98A;
+  --q-booked: #f4f58a;
+  --q-booked-line: #d4d24a;
+  --q-done: #1b6b3a;
+  --q-done-line: #14532d;
+  --q-wait: #b9dcff;
+  --q-wait-line: #6aa4e8;
+  --q-past: #c4a06a;
+  --q-past-line: #8f7044;
   --q-closed: #F8E8E8;
   --q-closed-line: #E4C4C4;
   --q-today: #DFE5F5;
   --q-today-line: #4F5E88;
-  --q-open: #F4FBF6;
-  --q-open-line: #B7DCC4;
+  --q-open: #d9f5e4;
+  --q-open-line: #7dcea0;
+  --q-open-text: #14633a;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2106,7 +2110,7 @@ defineExpose({ reload: load, closeDrawer })
 .day-col.weekend { background: var(--color-surface); }
 .day-col.past { background: var(--color-surface-muted); }
 .day-col.closed { background: var(--q-closed); }
-.day-col.drop-ok { background: var(--q-booked); }
+.day-col.drop-ok { background: var(--q-open); }
 .day-col.drop-bad { background: var(--q-closed); }
 .hour-line {
   box-sizing: border-box;
@@ -2138,10 +2142,23 @@ defineExpose({ reload: load, closeDrawer })
   background: var(--q-done);
   border-color: var(--q-done-line);
 }
-.bar.done.past, .bar.past {
-  background: color-mix(in srgb, var(--q-done) 55%, var(--color-surface-muted));
-  border-color: var(--color-border-strong);
+.bar.done .guest { color: #fff; }
+.bar.done .guest-who { opacity: 1; }
+.bar.done .member-visit-name,
+.bar.done .guest-who.member-visit-name { color: #dbeafe; }
+.bar.done .member-credit-name,
+.bar.done .guest-who.member-credit-name { color: #bbf7d0; }
+.bar.done.past,
+.bar.past {
+  background: var(--q-past);
+  border-color: var(--q-past-line);
 }
+.bar.done.past .guest,
+.bar.past .guest { color: var(--color-text-primary); }
+.bar.done.past .member-visit-name,
+.bar.done.past .guest-who.member-visit-name { color: #1d4ed8; }
+.bar.done.past .member-credit-name,
+.bar.done.past .guest-who.member-credit-name { color: #0f766e; }
 .bar.cancelled { background: var(--color-surface-muted); border-color: var(--color-border-strong); }
 .bar.ooo {
   background: var(--q-closed);
@@ -2156,7 +2173,7 @@ defineExpose({ reload: load, closeDrawer })
   cursor: pointer;
 }
 .bar.open-slot .guest {
-  color: var(--q-done-line);
+  color: var(--q-open-text);
   font-weight: 700;
 }
 .bar:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--q-today-line) 35%, transparent); z-index: 3; }
@@ -2227,6 +2244,7 @@ defineExpose({ reload: load, closeDrawer })
 .cal-legend .booked { background: var(--q-booked); border: 1px solid var(--q-booked-line); box-sizing: border-box; }
 .cal-legend .unconfirmed { background: var(--q-wait); border: 1px solid var(--q-wait-line); box-sizing: border-box; }
 .cal-legend .done { background: var(--q-done); border: 1px solid var(--q-done-line); box-sizing: border-box; }
+.cal-legend .past { background: var(--q-past); border: 1px solid var(--q-past-line); box-sizing: border-box; }
 .cal-legend .ooo { background: var(--q-closed); border: 1px solid var(--q-closed-line); box-sizing: border-box; }
 
 .drawer-wrap {
@@ -2257,11 +2275,11 @@ defineExpose({ reload: load, closeDrawer })
 }
 .chip.booked { background: var(--q-booked); }
 .chip.unconfirmed { background: var(--q-wait); }
-.chip.done { background: var(--q-done); }
+.chip.done { background: var(--q-done); color: #fff; }
 .chip.cancelled { background: var(--color-surface-muted); }
 .chip.ooo { background: var(--q-closed); }
-.chip.new { background: var(--q-open); }
-.chip.history { background: color-mix(in srgb, var(--q-done) 55%, var(--color-surface-muted)); }
+.chip.new { background: var(--q-open); color: var(--q-open-text); }
+.chip.history { background: var(--q-past); }
 .drawer-body {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;
