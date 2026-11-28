@@ -2837,6 +2837,8 @@ async function onAdminShopRealtimeUpdate(event) {
     'cancelled',
     'payment_confirmed',
     'payment_reverted',
+    'payment_slip_uploaded',
+    'payment_slip_deleted',
     'completed',
     'restored',
     'unpaid_expired',

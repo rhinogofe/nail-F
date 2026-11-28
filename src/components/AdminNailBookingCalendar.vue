@@ -194,6 +194,48 @@ function kindOf(status) {
 }
 
 const scrollRef = ref(null)
+const slipPreviewUrl = ref('')
+const slipLoadFailed = ref(false)
+let slipObjectUrl = ''
+let slipLoadToken = 0
+
+function clearSlipPreview() {
+  if (slipObjectUrl) {
+    URL.revokeObjectURL(slipObjectUrl)
+    slipObjectUrl = ''
+  }
+  slipPreviewUrl.value = ''
+  slipLoadFailed.value = false
+}
+
+async function loadDetailSlipImage() {
+  const token = ++slipLoadToken
+  const item = detail.value
+  const filename = item?.status === 'awaiting_payment' ? String(item.slip_filename || '') : ''
+  if (!filename) {
+    clearSlipPreview()
+    return
+  }
+  slipLoadFailed.value = false
+  try {
+    const { data } = await api.get(
+      `/api/admin/bookings/payment-slips/files/${encodeURIComponent(filename)}`,
+      { responseType: 'blob', params: { v: filename } }
+    )
+    if (token !== slipLoadToken) return
+    if (slipObjectUrl) URL.revokeObjectURL(slipObjectUrl)
+    slipObjectUrl = URL.createObjectURL(data)
+    slipPreviewUrl.value = slipObjectUrl
+  } catch {
+    if (token !== slipLoadToken) return
+    if (slipObjectUrl) {
+      URL.revokeObjectURL(slipObjectUrl)
+      slipObjectUrl = ''
+    }
+    slipPreviewUrl.value = ''
+    slipLoadFailed.value = true
+  }
+}
 const rowH = ref(CAL_ROW_H)
 const dayW = ref(128)
 const roomW = ref(72)
@@ -649,6 +691,7 @@ async function load() {
     const dayHoursResList = results.slice(7 + 2 * n)
 
     bookings.value = Array.isArray(bookingsRes.data) ? bookingsRes.data : []
+    syncOpenDetail()
     staffList.value = Array.isArray(staffRes.data) ? staffRes.data : []
     openHour.value = normalizeShopOpenHour(hoursRes.data?.open_hour)
     slotHours.value = normalizeBookingSlotHours(
@@ -695,6 +738,18 @@ function selectStaff(id) {
   staffInitialized.value = true
   closeDrawer()
   load()
+}
+
+function syncOpenDetail() {
+  if (!detail.value?.id) return
+  const fresh = bookings.value.find((item) => item.id === detail.value.id)
+  if (!fresh) return
+  detail.value = {
+    ...detail.value,
+    ...fresh,
+    day: detail.value.day || formatDateKey(fresh.booking_date),
+    kind: kindOf(fresh.status),
+  }
 }
 
 function openBookingDetail(item, day, event) {
@@ -1434,6 +1489,11 @@ function requestDelete() {
 }
 
 watch(
+  () => `${detail.value?.id || ''}|${detail.value?.status || ''}|${detail.value?.slip_filename || ''}`,
+  () => { void loadDetailSlipImage() }
+)
+
+watch(
   () => props.active,
   (on) => {
     if (on) {
@@ -1461,6 +1521,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  clearSlipPreview()
   resizeObserver?.disconnect?.()
   resizeObserver = null
   window.removeEventListener('resize', measureBoard)
@@ -1742,6 +1803,12 @@ defineExpose({ reload: load, closeDrawer })
                     <dd>{{ detail.nail_options.map((o) => o.option_name).join(', ') }}</dd>
                   </div>
                 </dl>
+                <div v-if="detail.status === 'awaiting_payment'" class="slip-box">
+                  <p class="slip-label">สลิป</p>
+                  <img v-if="slipPreviewUrl" :src="slipPreviewUrl" alt="สลิปการชำระ" class="slip-img" />
+                  <p v-else-if="detail.slip_filename && slipLoadFailed" class="muted">โหลดรูปสลิปไม่ได้</p>
+                  <p v-else class="muted">ยังไม่มีสลิป</p>
+                </div>
                 <p v-if="detail.status === 'done'" class="note">คิวทำเสร็จแล้ว — ลากย้ายไม่ได้</p>
                 <p v-else-if="canDragBooking(detail)" class="note ok">ลากแถบในตารางเพื่อย้ายวัน/เวลาได้</p>
               </section>
@@ -2274,6 +2341,17 @@ defineExpose({ reload: load, closeDrawer })
 .card {
   background: #fff; border: 1px solid #e1e8f2; border-radius: 14px;
   padding: 14px 16px; display: grid; gap: 10px;
+}
+.slip-box { display: grid; gap: 8px; }
+.slip-label { margin: 0; font-size: 13px; font-weight: 700; }
+.slip-img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
 }
 .card h4 { margin: 0; font-size: 14px; }
 .guest-name { margin: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }

@@ -22,15 +22,15 @@ const history = ref([])
 const result = ref(null)
 const wheelRotation = ref(0)
 const crackedEgg = ref(-1)
-const ticketOpen = ref(false)
 const eggOpen = ref(false)
 
 const kindLabel = computed(() => KIND_LABEL[game.value?.kind] || '')
 const soldOut = computed(() => {
-  if (!game.value || game.value.kind === 'wheel') return false
+  if (!game.value || game.value.kind !== 'egg') return false
   return prizes.value.length > 0 && prizes.value.every((item) => Number(item.quantity_remaining) <= 0)
 })
-const canPlay = computed(() => Boolean(game.value) && !soldOut.value && points.value >= Number(game.value.play_cost) && !playing.value)
+const lotteryTickets = computed(() => history.value.filter((item) => item.ticket_number && item.game_id === game.value?.id))
+const canPlay = computed(() => Boolean(game.value) && !soldOut.value && !game.value.drawn_at && points.value >= Number(game.value.play_cost) && !playing.value)
 const wheelSlices = computed(() => {
   const list = prizes.value
   const total = list.reduce((sum, item) => sum + Number(item.weight || 0), 0) || 1
@@ -90,18 +90,32 @@ async function play(eggIndex = 0) {
   playing.value = true
   errorMessage.value = ''
   result.value = null
-  ticketOpen.value = false
   try {
     const { data } = await api.post('/api/prizes/play')
     points.value = Number(data.points_balance) || 0
-    if (Array.isArray(data.prizes)) prizes.value = data.prizes
+    if (game.value.kind !== 'lottery' && Array.isArray(data.prizes)) prizes.value = data.prizes
     if (auth.user) auth.user = { ...auth.user, total_points: points.value }
-    if (game.value.kind === 'wheel') spinTo(data.prize?.id)
-    if (game.value.kind === 'egg') crackedEgg.value = eggIndex
-    if (game.value.kind === 'lottery') {
-      crackedEgg.value = eggIndex
-      ticketOpen.value = true
+    if (game.value.kind === 'wheel') {
+      spinTo(data.prize?.id)
+      window.setTimeout(() => {
+        playing.value = false
+      }, 3200)
+      return
     }
+    if (game.value.kind === 'lottery') {
+      history.value = [{
+        ticket_number: data.ticket_number,
+        lottery_result: null,
+        game_id: game.value.id,
+        prize_name: data.ticket_number,
+        points_spent: data.points_spent,
+        points_won: 0,
+        created_at: new Date().toISOString(),
+      }, ...history.value]
+      playing.value = false
+      return
+    }
+    if (game.value.kind === 'egg') crackedEgg.value = eggIndex
     window.setTimeout(() => {
       result.value = data
       history.value = [{
@@ -111,7 +125,7 @@ async function play(eggIndex = 0) {
         created_at: new Date().toISOString(),
       }, ...history.value].slice(0, 8)
       playing.value = false
-    }, game.value.kind === 'wheel' ? 3200 : 700)
+    }, 700)
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'เล่นไม่สำเร็จ'
     playing.value = false
@@ -132,7 +146,6 @@ function closeEggs() {
 function resetRound() {
   result.value = null
   crackedEgg.value = -1
-  ticketOpen.value = false
 }
 
 onMounted(loadGame)
@@ -178,7 +191,10 @@ onMounted(loadGame)
             </button>
           </section>
 
-          <ul v-if="game.kind !== 'wheel'" class="stock">
+          <ul v-if="game.kind === 'lottery'" class="stock">
+            <li v-for="item in prizes" :key="item.id">{{ item.name }} · {{ Number(item.points_reward).toLocaleString('th-TH') }} แต้ม</li>
+          </ul>
+          <ul v-else-if="game.kind === 'egg'" class="stock">
             <li v-for="item in prizes" :key="item.id">
               {{ item.name }} · {{ item.weight }}% · เหลือ {{ item.quantity_remaining }}
               <template v-if="Number(item.points_reward) > 0"> · {{ item.points_reward }} แต้ม</template>
@@ -193,30 +209,29 @@ onMounted(loadGame)
             <p class="muted">แตะตะกร้าเพื่อเลือกไข่</p>
           </section>
 
-          <section v-if="game.kind === 'lottery'" class="stage eggs">
-            <button
-              v-for="index in 6"
-              :key="`lot-${index}`"
-              type="button"
-              class="ticket"
-              :class="{ open: ticketOpen && crackedEgg === index - 1 }"
-              :disabled="!canPlay && crackedEgg !== index - 1"
-              @click="play(index - 1)"
-            >
-              <span v-if="ticketOpen && crackedEgg === index - 1 && result">{{ result.prize?.name }}</span>
-              <span v-else>{{ index }}</span>
+          <section v-if="game.kind === 'lottery'" class="stage">
+            <button v-if="!game.drawn_at" type="button" class="btn primary" :disabled="!canPlay" @click="play()">
+              {{ playing ? 'กำลังซื้อ...' : 'ซื้อลอตเตอรี่' }}
             </button>
+            <p v-if="game.drawn_at" class="muted">ออกรางวัลครบแล้ว</p>
+            <p v-else class="muted">ซื้อแล้วได้เลข 6 หลัก เลขที่ถูกของแต่ละรางวัลจะมากรอกทีหลัง</p>
+            <div v-if="lotteryTickets.length" class="ticket-list">
+              <article
+                v-for="(ticket, index) in lotteryTickets"
+                :key="`${ticket.ticket_number}-${index}`"
+                class="lot-card"
+                :class="{ win: ticket.lottery_result === 'won', lose: game.drawn_at && ticket.lottery_result !== 'won' }"
+              >
+                <strong>{{ ticket.ticket_number }}</strong>
+                <span v-if="ticket.lottery_result === 'won'">ถูกรางวัล · {{ ticket.prize_name }} · +{{ Number(ticket.points_won).toLocaleString('th-TH') }} แต้ม</span>
+                <span v-else-if="game.drawn_at">ไม่ถูก</span>
+              </article>
+            </div>
           </section>
 
-          <p v-if="result && game.kind !== 'egg'" class="note ok">
-            <template v-if="result.prize?.name === 'ไม่ได้รางวัล'">ไม่ได้รางวัล</template>
-            <template v-else>ได้ {{ result.prize?.name }}</template>
-            <template v-if="result.points_won"> · +{{ result.points_won }} แต้ม</template>
-            <button type="button" class="btn" @click="resetRound">เล่นต่อ</button>
-          </p>
-          <p v-else-if="points < Number(game.play_cost)" class="note warn">แต้มไม่พอ</p>
+          <p v-if="!game.drawn_at && points < Number(game.play_cost)" class="note warn">แต้มไม่พอ</p>
 
-          <section v-if="history.length">
+          <section v-if="game.kind !== 'lottery' && history.length">
             <h2>ครั้งล่าสุด</h2>
             <p v-for="(item, index) in history" :key="index" class="muted">
               {{ item.prize_name }} · ใช้ {{ item.points_spent }} แต้ม
@@ -364,18 +379,23 @@ onMounted(loadGame)
   from { transform: scale(.62); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
 }
-.ticket {
-  border: none;
+.ticket-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.lot-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
   width: 100%;
+  padding: 14px 16px;
   border-radius: var(--radius-md);
-  min-height: 88px;
-  background: var(--color-primary);
-  color: white;
-  font: inherit;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
   font-weight: 700;
-  cursor: pointer;
+  letter-spacing: .12em;
 }
-.ticket.open { background: var(--color-surface-elevated); color: var(--color-text-primary); border: 2px solid var(--color-primary); }
+.lot-card.win { background: color-mix(in srgb, var(--color-success) 16%, white); }
+.lot-card.lose { color: var(--color-text-muted); }
+.lot-card span { letter-spacing: 0; font-size: 14px; }
 .stock { margin: 0; padding-left: 18px; }
 .muted { margin: 0; color: var(--color-text-muted); font-size: var(--text-caption); }
 h2 { margin: 0; font-size: 1rem; }
