@@ -104,6 +104,7 @@ async function confirmAdminSave(title, message) {
 }
 
 function scrollToAdminSection(sectionId, focusSelector) {
+  adminLandingPending.value = false
   const settingsKey = settingsSectionById[sectionId]
   if (settingsKey) {
     activeTab.value = 'settings'
@@ -480,6 +481,7 @@ watch(errorMessage, (val) => {
   if (val) showAdminToast('error', val)
 })
 const activeTab = ref('bookings')
+const adminLandingPending = ref(true)
 const adminNavRef = ref(null)
 const adminNavOverflow = ref({ left: false, right: false })
 
@@ -847,8 +849,8 @@ const showRenewalTab = computed(
   () => shopSlug.value !== 'default' || (isSuperAdmin.value && shopSlug.value === 'default')
 )
 
-const visibleAdminTabs = computed(() =>
-  adminTabs.filter((tab) => {
+const visibleAdminTabs = computed(() => {
+  const visible = adminTabs.filter((tab) => {
     if (tab.superAdminOnly && !(isSuperAdmin.value && shopSlug.value === 'default')) {
       return false
     }
@@ -860,7 +862,16 @@ const visibleAdminTabs = computed(() =>
     if (tab.key === 'prizes' && !shopFeaturesStore.prizeDrawEnabled) return false
     return shopFeaturesStore.tabEnabled(tab.key)
   })
-)
+  const rank = new Map((shopFeaturesStore.adminTabOrder || []).map((key, index) => [key, index]))
+  return visible
+    .map((tab, index) => ({ tab, index }))
+    .sort((a, b) => {
+      const ai = rank.has(a.tab.key) ? rank.get(a.tab.key) : 1000 + a.index
+      const bi = rank.has(b.tab.key) ? rank.get(b.tab.key) : 1000 + b.index
+      return ai - bi
+    })
+    .map((entry) => entry.tab)
+})
 
 const nailCalendarRef = ref(null)
 
@@ -2666,7 +2677,17 @@ async function onRenewalShopsChanged() {
   }
 }
 
+function primeOpenedAdminTab(tab) {
+  if (tab === 'bookings' || tab === 'revenue' || tab === 'calendar') {
+    if (!adminStaffList.value.length) loadAdminStaff()
+  }
+  if (tab === 'revenue') loadRevenueSummary()
+  if (tab === 'reviews') loadShowcaseClips()
+  if (tab === 'users' && !usersLoaded.value) loadUsers({ reset: true })
+}
+
 async function switchTab(tab) {
+  adminLandingPending.value = false
   if (activeTab.value === tab) return
   if (activeTab.value === 'ui' && !(await confirmLeaveUiDirty())) return
   if (activeTab.value === 'services') closeServiceDay()
@@ -5475,12 +5496,33 @@ watch(activeTab, () => {
   scrollActiveAdminTabIntoView()
 })
 
-watch(visibleAdminTabs, (tabs) => {
-  if (!tabs.some((t) => t.key === activeTab.value)) {
-    activeTab.value = tabs[0]?.key || 'bookings'
-  }
-  scrollActiveAdminTabIntoView({ smooth: false })
+watch(shopSlug, () => {
+  adminLandingPending.value = true
 })
+
+watch(
+  [visibleAdminTabs, () => shopFeaturesStore.loadedForSlug, shopSlug],
+  ([tabs, loadedSlug, slug]) => {
+    if (!tabs.length || loadedSlug !== slug) return
+    if (adminLandingPending.value) {
+      const next = tabs[0].key
+      adminLandingPending.value = false
+      if (activeTab.value !== next) {
+        activeTab.value = next
+        primeOpenedAdminTab(next)
+      }
+      scrollActiveAdminTabIntoView({ smooth: false })
+      return
+    }
+    if (!tabs.some((t) => t.key === activeTab.value)) {
+      const next = tabs[0].key
+      activeTab.value = next
+      primeOpenedAdminTab(next)
+    }
+    scrollActiveAdminTabIntoView({ smooth: false })
+  },
+  { immediate: true }
+)
 
 watch(visibleSettingsSections, (sections) => {
   if (!sections.some((s) => s.key === activeSettingsSection.value)) {

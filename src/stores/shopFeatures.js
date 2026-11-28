@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import api from '../api/axios'
+import { ADMIN_TAB_ORDER_DEFAULT, normalizeAdminTabOrder } from '../utils/adminTabOrder'
 
 const FALLBACK_FEATURES = {
   nav_reviews: true,
@@ -42,6 +43,7 @@ const FALLBACK_FEATURES = {
 export const useShopFeaturesStore = defineStore('shopFeatures', {
   state: () => ({
     features: { ...FALLBACK_FEATURES },
+    adminTabOrder: [...ADMIN_TAB_ORDER_DEFAULT],
     loadedForSlug: '',
   }),
   getters: {
@@ -107,6 +109,7 @@ export const useShopFeaturesStore = defineStore('shopFeatures', {
       if (incoming && typeof incoming === 'object') {
         this.features = { ...FALLBACK_FEATURES, ...incoming }
       }
+      this.adminTabOrder = normalizeAdminTabOrder(data?.admin_tab_order)
       this.loadedForSlug = localStorage.getItem('shopSlug') || ''
     },
     async fetchForAdmin() {
@@ -120,6 +123,7 @@ export const useShopFeaturesStore = defineStore('shopFeatures', {
     },
     reset() {
       this.features = { ...FALLBACK_FEATURES }
+      this.adminTabOrder = [...ADMIN_TAB_ORDER_DEFAULT]
       this.loadedForSlug = ''
     },
   },

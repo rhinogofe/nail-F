@@ -1696,7 +1696,7 @@ defineExpose({ reload: load, closeDrawer })
       <span class="member-credit-name">ชื่อเขียว = เมมเบอร์เครดิต</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
-        ช่องเขียว = ว่างจองได้เหมือนหน้าลูกค้า · ลากคิวไปวางบนช่องเขียวเท่านั้น · แต่ละวันช่องเวลาอาจไม่เหมือนกัน
+        ช่องเขียวอ่อน = ว่างจองได้เหมือนหน้าลูกค้า · แถบเขียว = รอให้บริการ · แถบเหลืองอ่อน = รอชำระ · ลากคิวไปวางบนช่องว่างเท่านั้น
       </small>
     </footer>
 
@@ -1921,6 +1921,18 @@ defineExpose({ reload: load, closeDrawer })
 
 <style scoped>
 .pms-cal {
+  --q-booked: #DCEEDE;
+  --q-booked-line: #7EB492;
+  --q-done: #C8E4D2;
+  --q-done-line: #6AA97E;
+  --q-wait: #F8F1DC;
+  --q-wait-line: #E0C98A;
+  --q-closed: #F8E8E8;
+  --q-closed-line: #E4C4C4;
+  --q-today: #DFE5F5;
+  --q-today-line: #4F5E88;
+  --q-open: #F4FBF6;
+  --q-open-line: #B7DCC4;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1934,21 +1946,25 @@ defineExpose({ reload: load, closeDrawer })
 .cal-title { min-width: 0; flex: 1 1 140px; }
 .cal-toolbar h2 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cal-toolbar h2 span, .cal-legend i { border-radius: 4px; }
-.cal-toolbar h2 span { background: #e7eef8; color: #0a5a96; font-size: 11px; padding: 1px 7px; }
-.cal-toolbar p, .cal-legend small { margin: 2px 0 0; color: #6d7f96; font-size: 12px; }
-.cal-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: #5c6f86; }
+.cal-toolbar h2 span { background: var(--q-today); color: var(--q-today-line); font-size: 11px; padding: 1px 7px; }
+.cal-toolbar p, .cal-legend small { margin: 2px 0 0; color: var(--color-text-secondary); font-size: 12px; }
+.cal-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-text-secondary); }
 .cal-toolbar input, .cal-toolbar select, .cal-toolbar button {
-  height: 36px; border: 1px solid #d4e0ee; border-radius: 7px; background: #fff; padding: 0 8px; font: inherit;
+  height: 36px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-surface-elevated); padding: 0 8px; font: inherit; color: var(--color-text-primary);
 }
 .days-field { display: flex; flex-direction: column; gap: 4px; }
 .days-row { display: flex; gap: 4px; flex-wrap: wrap; }
 .days-row input[type="number"] { width: 64px; text-align: center; font-weight: 600; }
-.days-row button { min-width: 36px; padding: 0 6px; color: #5c6f86; cursor: pointer; }
+.days-row button { min-width: 36px; padding: 0 6px; color: var(--color-text-secondary); cursor: pointer; }
 .days-row button:disabled { cursor: default; opacity: .6; }
 .cal-toolbar .grow { flex: 1; min-width: 140px; }
 .cal-toolbar .grow input, .cal-toolbar .grow select { width: 100%; }
-.cal-toolbar button.on { background: #001529; color: #fff; }
-.cal-error { margin: 0; color: #9b2335; font-size: 13px; flex: none; }
+.cal-toolbar button.on {
+  background: var(--q-today);
+  border-color: var(--q-today-line);
+  color: var(--color-text-primary);
+}
+.cal-error { margin: 0; color: var(--color-error); font-size: 13px; flex: none; }
 .staff-tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -1962,10 +1978,10 @@ defineExpose({ reload: load, closeDrawer })
 .staff-tabs button {
   height: 34px;
   padding: 0 12px;
-  border: 1px solid #d4e0ee;
+  border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: #fff;
-  color: #44566c;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-secondary);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -1974,9 +1990,9 @@ defineExpose({ reload: load, closeDrawer })
   white-space: nowrap;
 }
 .staff-tabs button.on {
-  background: #001529;
-  border-color: #001529;
-  color: #fff;
+  background: var(--q-today);
+  border-color: var(--q-today-line);
+  color: var(--color-text-primary);
 }
 .staff-tabs button:disabled { opacity: .55; cursor: default; }
 
@@ -1989,15 +2005,15 @@ defineExpose({ reload: load, closeDrawer })
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid #e1e8f2;
+  border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: #fff;
+  background: var(--color-surface-elevated);
   touch-action: pan-x pan-y;
 }
 .cal-board { min-width: max-content; font-size: 12px; width: max-content; }
 .cal-head {
   position: sticky; top: 0; z-index: 4;
-  display: flex; background: #f7fafc; border-bottom: 1px solid #d4e0ee;
+  display: flex; background: var(--color-surface); border-bottom: 1px solid var(--color-border);
 }
 .cal-head .sticky-room,
 .cal-head .day-head {
@@ -2005,21 +2021,25 @@ defineExpose({ reload: load, closeDrawer })
   box-sizing: border-box;
   text-align: center;
   padding: 6px 4px;
-  border-right: 1px solid #eef2f7;
+  border-right: 1px solid var(--color-border);
 }
 .cal-head .sticky-room {
   width: var(--room-w); min-width: var(--room-w);
   position: sticky; left: 0; z-index: 5;
-  background: #f7fafc; color: #5c6f86; font-size: 11px; font-weight: 600;
+  background: var(--color-surface); color: var(--color-text-secondary); font-size: 11px; font-weight: 600;
 }
-.day-head { width: var(--day-w); min-width: var(--day-w); }
+.day-head { width: var(--day-w); min-width: var(--day-w); color: var(--color-text-primary); }
 .day-head b { display: block; font-size: 13px; line-height: 1.1; }
-.day-head small { display: block; color: #6d7f96; font-weight: 500; line-height: 1.1; }
-.day-head small.month { min-height: 12px; color: #0a5a96; font-weight: 700; }
-.day-head.weekend { background: #eef2f8; }
-.day-head.past { background: #f3f1ea; }
-.day-head.today { background: #0a5a96; color: #fff; }
-.day-head.today small { color: #dbeafb; }
+.day-head small { display: block; color: var(--color-text-secondary); font-weight: 500; line-height: 1.1; }
+.day-head small.month { min-height: 12px; color: var(--color-text-secondary); font-weight: 700; }
+.day-head.weekend { background: var(--color-surface-muted); }
+.day-head.past { background: var(--color-surface-muted); }
+.day-head.today {
+  background: var(--q-today);
+  color: var(--color-text-primary);
+  box-shadow: inset 0 -2px 0 var(--q-today-line);
+}
+.day-head.today small { color: var(--q-today-line); }
 .day-hours-btn {
   display: flex;
   flex-direction: column;
@@ -2029,49 +2049,49 @@ defineExpose({ reload: load, closeDrawer })
   margin-top: 4px;
   min-height: 28px;
   padding: 2px 1px;
-  border: 1px solid #c5d4e6;
+  border: 1px solid color-mix(in srgb, var(--q-today-line) 45%, white);
   border-radius: 7px;
-  background: #fff;
-  color: #0a5a96;
+  background: var(--color-surface-elevated);
+  color: var(--q-today-line);
   font: inherit;
   font-size: 10px;
   font-weight: 700;
   line-height: 1.15;
   cursor: pointer;
 }
-.day-hours-btn:hover:not(:disabled) { background: #e7eef8; }
-.day-hours-btn:focus-visible { outline: 2px solid #0a5a96; outline-offset: 1px; }
+.day-hours-btn:hover:not(:disabled) { background: var(--q-today); }
+.day-hours-btn:focus-visible { outline: 2px solid var(--q-today-line); outline-offset: 1px; }
 .day-hours-btn:disabled { opacity: 0.5; cursor: default; }
 .day-hours-btn.on {
-  background: #0a5a96;
-  border-color: #0a5a96;
-  color: #fff;
+  background: var(--q-today);
+  border-color: var(--q-today-line);
+  color: var(--color-text-primary);
 }
 .day-head.today .day-hours-btn {
-  background: transparent;
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.75);
+  background: var(--color-surface-elevated);
+  color: var(--q-today-line);
+  border-color: color-mix(in srgb, var(--q-today-line) 40%, white);
 }
-.day-head.today .day-hours-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+.day-head.today .day-hours-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--q-today) 70%, white); }
 .day-head.today .day-hours-btn.on {
-  background: #fff;
-  color: #0a5a96;
-  border-color: #fff;
+  background: var(--q-today-line);
+  color: #fff;
+  border-color: var(--q-today-line);
 }
-.day-head.today .day-hours-btn:focus-visible { outline-color: #fff; }
+.day-head.today .day-hours-btn:focus-visible { outline-color: var(--q-today-line); }
 .day-hours-btn.current { box-shadow: inset 0 0 0 1px currentColor; }
 
 .cal-body { display: flex; position: relative; }
 .time-rail {
   position: sticky; left: 0; z-index: 3;
   width: var(--room-w); min-width: var(--room-w);
-  background: #fff; border-right: 1px solid #d4e0ee; box-sizing: border-box;
+  background: var(--color-surface-elevated); border-right: 1px solid var(--color-border); box-sizing: border-box;
 }
 .time-label {
   box-sizing: border-box;
   padding: 4px 8px;
-  border-bottom: 1px solid #eef2f7;
-  color: #44566c;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
 }
 .time-label b { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
 
@@ -2079,18 +2099,18 @@ defineExpose({ reload: load, closeDrawer })
   position: relative;
   flex: none;
   width: var(--day-w); min-width: var(--day-w);
-  border-right: 1px solid #eef2f7;
-  background: #fff;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
   cursor: crosshair;
 }
-.day-col.weekend { background: #f8fafc; }
-.day-col.past { background: #faf8f4; }
-.day-col.closed { background: #fff7f7; }
-.day-col.drop-ok { background: #d8f3e2; }
-.day-col.drop-bad { background: #fde3e3; }
+.day-col.weekend { background: var(--color-surface); }
+.day-col.past { background: var(--color-surface-muted); }
+.day-col.closed { background: var(--q-closed); }
+.day-col.drop-ok { background: var(--q-booked); }
+.day-col.drop-bad { background: var(--q-closed); }
 .hour-line {
   box-sizing: border-box;
-  border-bottom: 1px solid #eef2f7;
+  border-bottom: 1px solid var(--color-border);
   pointer-events: none;
 }
 
@@ -2106,31 +2126,44 @@ defineExpose({ reload: load, closeDrawer })
   overflow: hidden;
   cursor: pointer;
 }
-.bar.booked { background: #f4f58a; border-color: #d6d74c; }
-.bar.unconfirmed { background: #b9dcff; border-color: #86bdf0; }
-.bar.done { background: #c8f0d8; border-color: #7dcea0; }
-.bar.done.past, .bar.past { background: #ead48a; border-color: #cdb150; }
-.bar.cancelled { background: #e8edf3; border-color: #c5ced8; }
+.bar.booked {
+  background: var(--q-booked);
+  border-color: var(--q-booked-line);
+}
+.bar.unconfirmed {
+  background: var(--q-wait);
+  border-color: var(--q-wait-line);
+}
+.bar.done {
+  background: var(--q-done);
+  border-color: var(--q-done-line);
+}
+.bar.done.past, .bar.past {
+  background: color-mix(in srgb, var(--q-done) 55%, var(--color-surface-muted));
+  border-color: var(--color-border-strong);
+}
+.bar.cancelled { background: var(--color-surface-muted); border-color: var(--color-border-strong); }
 .bar.ooo {
-  background: #ffb3b8; border-color: #ec7f88;
+  background: var(--q-closed);
+  border-color: var(--q-closed-line);
   z-index: 1; opacity: .92; cursor: pointer;
 }
 .bar.open-slot {
-  background: #d9f5e4;
-  border-color: #7dcea0;
+  background: var(--q-open);
+  border-color: var(--q-open-line);
   z-index: 1;
   opacity: .95;
   cursor: pointer;
 }
 .bar.open-slot .guest {
-  color: #0c6b34;
+  color: var(--q-done-line);
   font-weight: 700;
 }
-.bar:hover { box-shadow: 0 0 0 2px rgba(10, 90, 150, .28); z-index: 3; }
+.bar:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--q-today-line) 35%, transparent); z-index: 3; }
 .guest {
   min-width: 0; max-width: 100%; box-sizing: border-box;
   padding: 1px 6px; overflow: hidden;
-  font-size: 11px; font-weight: 700; color: #142033;
+  font-size: 11px; font-weight: 700; color: var(--color-text-primary);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2141,15 +2174,13 @@ defineExpose({ reload: load, closeDrawer })
 }
 .guest-time {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-flow: row wrap;
+  align-items: baseline;
   max-width: 100%;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 .guest-time > span {
-  display: block;
-  max-width: 100%;
   white-space: nowrap;
 }
 .guest-who {
@@ -2180,9 +2211,9 @@ defineExpose({ reload: load, closeDrawer })
 .cal-body.is-dragging .open-slot { pointer-events: none; }
 .today-line {
   position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
-  background: #0a5a96; pointer-events: none; z-index: 1;
+  background: var(--q-today-line); pointer-events: none; z-index: 1;
 }
-.cal-empty, .cal-loading { padding: 28px; text-align: center; color: #6d7f96; }
+.cal-empty, .cal-loading { padding: 28px; text-align: center; color: var(--color-text-secondary); }
 .cal-legend {
   display: flex;
   flex-wrap: wrap;
@@ -2192,11 +2223,11 @@ defineExpose({ reload: load, closeDrawer })
   flex: none;
 }
 .cal-legend i { width: 14px; height: 14px; display: inline-block; margin-right: 4px; vertical-align: -2px; }
-.cal-legend .open { background: #d9f5e4; border: 1px solid #7dcea0; box-sizing: border-box; }
-.cal-legend .booked { background: #f4f58a; }
-.cal-legend .unconfirmed { background: #b9dcff; }
-.cal-legend .done { background: #c8f0d8; }
-.cal-legend .ooo { background: #ffb3b8; }
+.cal-legend .open { background: var(--q-open); border: 1px solid var(--q-open-line); box-sizing: border-box; }
+.cal-legend .booked { background: var(--q-booked); border: 1px solid var(--q-booked-line); box-sizing: border-box; }
+.cal-legend .unconfirmed { background: var(--q-wait); border: 1px solid var(--q-wait-line); box-sizing: border-box; }
+.cal-legend .done { background: var(--q-done); border: 1px solid var(--q-done-line); box-sizing: border-box; }
+.cal-legend .ooo { background: var(--q-closed); border: 1px solid var(--q-closed-line); box-sizing: border-box; }
 
 .drawer-wrap {
   position: fixed; inset: 0; z-index: 70;
@@ -2224,13 +2255,13 @@ defineExpose({ reload: load, closeDrawer })
   display: inline-block; padding: 3px 10px; border-radius: 999px;
   font-size: 12px; font-weight: 700; color: #142033;
 }
-.chip.booked { background: #f4f58a; }
-.chip.unconfirmed { background: #b9dcff; }
-.chip.done { background: #c8f0d8; }
-.chip.cancelled { background: #e8edf3; }
-.chip.ooo { background: #ffb3b8; }
-.chip.new { background: #d9f2e5; }
-.chip.history { background: #ead48a; }
+.chip.booked { background: var(--q-booked); }
+.chip.unconfirmed { background: var(--q-wait); }
+.chip.done { background: var(--q-done); }
+.chip.cancelled { background: var(--color-surface-muted); }
+.chip.ooo { background: var(--q-closed); }
+.chip.new { background: var(--q-open); }
+.chip.history { background: color-mix(in srgb, var(--q-done) 55%, var(--color-surface-muted)); }
 .drawer-body {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;
@@ -2263,10 +2294,10 @@ defineExpose({ reload: load, closeDrawer })
   color: #0061a1; font: inherit; cursor: pointer;
 }
 .btn {
-  height: 44px; padding: 0 18px; border: 1px solid #001529; border-radius: 11px;
-  background: #001529; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  height: 44px; padding: 0 18px; border: 1px solid var(--color-primary); border-radius: 11px;
+  background: var(--color-primary); color: var(--color-on-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
-.btn.ghost { background: #fff; color: #142033; border-color: #cfdbe9; }
+.btn.ghost { background: var(--color-surface-elevated); color: var(--color-text-primary); border-color: var(--color-border-strong); }
 .btn.wide { width: 100%; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .drawer-foot {

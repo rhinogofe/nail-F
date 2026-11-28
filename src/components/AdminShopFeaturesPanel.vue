@@ -4,6 +4,7 @@ import api from '../api/axios'
 import Swal from 'sweetalert2'
 import AdminShopFeatureInlineSettings from './AdminShopFeatureInlineSettings.vue'
 import AdminSwitch from './AdminSwitch.vue'
+import { ADMIN_TAB_ORDER_DEFAULT, ADMIN_TAB_ORDER_META, normalizeAdminTabOrder } from '../utils/adminTabOrder'
 
 const props = defineProps({
   isSuperAdmin: { type: Boolean, default: false },
@@ -23,6 +24,7 @@ const errorMessage = ref('')
 const catalog = ref([])
 const shops = ref([])
 const defaultFeatures = ref({})
+const defaultTabOrder = ref([...ADMIN_TAB_ORDER_DEFAULT])
 
 const selectedMode = ref('shop')
 const selectedShopSlug = ref('')
@@ -41,6 +43,29 @@ const selectedGroup = computed(() =>
 )
 
 const groupItems = computed(() => selectedGroup.value?.items || [])
+
+const currentTabOrder = computed(() => {
+  if (selectedMode.value === 'defaults') return normalizeAdminTabOrder(defaultTabOrder.value)
+  return normalizeAdminTabOrder(selectedShop.value?.admin_tab_order)
+})
+
+const displayItems = computed(() => {
+  if (selectedGroup.value?.key !== 'admin_tabs') return groupItems.value
+  const byFeature = new Map(groupItems.value.map((item) => [item.key, item]))
+  return currentTabOrder.value.map((tabKey) => {
+    const meta = ADMIN_TAB_ORDER_META.find((item) => item.tabKey === tabKey)
+    const catalogItem = meta ? byFeature.get(meta.featureKey) : null
+    if (catalogItem) return { ...catalogItem, tabKey }
+    return {
+      key: meta?.featureKey || tabKey,
+      tabKey,
+      label: meta?.label || tabKey,
+      orderOnly: true,
+      locked: false,
+      configOnly: false,
+    }
+  })
+})
 
 const currentFeatures = computed(() => {
   if (selectedMode.value === 'defaults') {
@@ -130,6 +155,7 @@ async function loadAll() {
     catalog.value = catalogRes.data?.groups || []
     shops.value = shopsRes.data?.shops || []
     defaultFeatures.value = defaultsRes.data?.features || {}
+    defaultTabOrder.value = normalizeAdminTabOrder(defaultsRes.data?.admin_tab_order)
     if (!selectedGroupKey.value && catalog.value.length) {
       selectedGroupKey.value = catalog.value[0].key
     }
@@ -234,10 +260,51 @@ async function resetShopToDefaults() {
     if (idx >= 0) {
       shops.value[idx] = { ...shops.value[idx], features: data.features }
     }
+    const orderRes = await api.patch(`/api/admin/shop-features/${selectedShopSlug.value}/tab-order`, {
+      order: normalizeAdminTabOrder(defaultTabOrder.value),
+    })
+    if (idx >= 0) {
+      shops.value[idx] = {
+        ...shops.value[idx],
+        admin_tab_order: orderRes.data?.admin_tab_order || normalizeAdminTabOrder(defaultTabOrder.value),
+      }
+    }
     message.value = 'รีเซ็ตเป็นค่าเริ่มต้นแล้ว'
     emit('saved')
   } catch (err) {
     errorMessage.value = err.response?.data?.error || err.message || 'รีเซ็ตไม่สำเร็จ'
+  } finally {
+    savingKey.value = ''
+  }
+}
+
+async function moveTab(tabKey, direction) {
+  if (selectedGroup.value?.key !== 'admin_tabs') return
+  const order = [...currentTabOrder.value]
+  const index = order.indexOf(tabKey)
+  const nextIndex = index + direction
+  if (index < 0 || nextIndex < 0 || nextIndex >= order.length) return
+  const [moved] = order.splice(index, 1)
+  order.splice(nextIndex, 0, moved)
+  savingKey.value = 'tab-order'
+  message.value = ''
+  errorMessage.value = ''
+  try {
+    if (selectedMode.value === 'defaults') {
+      const { data } = await api.patch('/api/admin/shop-features/defaults/tab-order', { order })
+      defaultTabOrder.value = normalizeAdminTabOrder(data?.admin_tab_order || order)
+      message.value = 'บันทึกลำดับหน้าเริ่มต้นของร้านใหม่แล้ว'
+    } else if (selectedShopSlug.value) {
+      const { data } = await api.patch(`/api/admin/shop-features/${selectedShopSlug.value}/tab-order`, { order })
+      const idx = shops.value.findIndex((s) => s.slug === selectedShopSlug.value)
+      const saved = normalizeAdminTabOrder(data?.admin_tab_order || order)
+      if (idx >= 0) shops.value[idx] = { ...shops.value[idx], admin_tab_order: saved }
+      const first = displayItems.value[0]
+      message.value = `จัดลำดับแล้ว — หน้าแรกคือ "${first?.label || saved[0]}" ถ้าแท็บนั้นยังเปิดอยู่`
+    }
+    emit('saved')
+  } catch (err) {
+    errorMessage.value = err.response?.data?.error || err.message || 'จัดลำดับไม่สำเร็จ'
   } finally {
     savingKey.value = ''
   }
@@ -322,8 +389,8 @@ onMounted(() => {
       <!-- สรุปสถานะในหมวด -->
       <div v-if="selectedGroup && groupItems.length" class="shop-features-status-row" aria-hidden="true">
         <span
-          v-for="item in groupItems"
-          :key="item.key"
+          v-for="item in displayItems"
+          :key="item.tabKey || item.key"
           class="shop-features-status-chip"
           :class="{
             'shop-features-status-chip--off': !isConfigOnly(item) && !isItemEnabled(item.key),
@@ -346,6 +413,9 @@ onMounted(() => {
             <p v-else-if="selectedShop" class="muted shop-features-mode-hint">
               สาขา: <strong>{{ selectedShop.name }}</strong>
             </p>
+            <p v-if="selectedGroup.key === 'admin_tabs'" class="muted shop-features-mode-hint">
+              เลื่อนขึ้นลงเพื่อจัดลำดับ แท็บอันดับแรกที่ยังเปิดอยู่คือหน้าที่เห็นตอนเข้าแอดมิน ถ้าแท็บนั้นถูกปิดจะข้ามไปแท็บถัดไป
+            </p>
           </div>
           <button
             v-if="selectedMode === 'shop' && selectedShop"
@@ -360,8 +430,8 @@ onMounted(() => {
 
         <div class="shop-features-cards">
           <article
-            v-for="item in groupItems"
-            :key="item.key"
+            v-for="(item, index) in displayItems"
+            :key="item.tabKey || item.key"
             class="shop-features-card"
             :class="{
               'shop-features-card--off': !isConfigOnly(item) && !isItemEnabled(item.key),
@@ -371,7 +441,11 @@ onMounted(() => {
             <div class="shop-features-card-main">
               <div class="shop-features-card-info">
                 <strong class="shop-features-card-title">{{ item.label }}</strong>
+                <span v-if="selectedGroup.key === 'admin_tabs' && index === 0" class="shop-features-locked">หน้าแรก</span>
                 <span v-if="isItemLocked(item)" class="shop-features-locked">บังคับเปิด</span>
+                <span v-else-if="item.orderOnly" class="muted shop-features-card-desc">
+                  เปิดหรือปิดที่หมวดฟังก์ชันจอง/ชำระ ลำดับที่นี่ใช้จัดหน้าแอดมิน
+                </span>
                 <span v-else-if="isConfigOnly(item)" class="muted shop-features-card-desc">
                   ตั้งค่าเนื้อหา — ไม่มีสวิตช์เปิด/ปิด
                 </span>
@@ -381,6 +455,26 @@ onMounted(() => {
               </div>
 
               <div class="shop-features-card-actions">
+                <div v-if="selectedGroup.key === 'admin_tabs'" class="shop-features-order">
+                  <button
+                    type="button"
+                    class="shop-features-order-btn"
+                    :disabled="index === 0 || savingKey === 'tab-order'"
+                    :aria-label="`เลื่อน ${item.label} ขึ้น`"
+                    @click="moveTab(item.tabKey, -1)"
+                  >
+                    <i class="ti ti-chevron-up" aria-hidden="true"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="shop-features-order-btn"
+                    :disabled="index === displayItems.length - 1 || savingKey === 'tab-order'"
+                    :aria-label="`เลื่อน ${item.label} ลง`"
+                    @click="moveTab(item.tabKey, 1)"
+                  >
+                    <i class="ti ti-chevron-down" aria-hidden="true"></i>
+                  </button>
+                </div>
                 <span
                   v-if="!isConfigOnly(item)"
                   class="shop-features-card-status"
@@ -389,7 +483,7 @@ onMounted(() => {
                   {{ isItemEnabled(item.key) ? 'เปิด' : 'ปิด' }}
                 </span>
                 <AdminSwitch
-                  v-if="!isConfigOnly(item)"
+                  v-if="!isConfigOnly(item) && !item.orderOnly"
                   :model-value="isItemEnabled(item.key)"
                   compact
                   :disabled="isItemLocked(item) || savingKey === item.key"
@@ -666,6 +760,39 @@ onMounted(() => {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+.shop-features-order {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.shop-features-order-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.shop-features-order-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+  color: var(--color-primary-dark);
+}
+
+.shop-features-order-btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.shop-features-order-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .shop-features-card-status {
