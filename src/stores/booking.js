@@ -31,6 +31,8 @@ export const useBookingStore = defineStore('booking', {
     extraHoursByDate: {},
     dayHoursByDate: {},
     dayClosedByDate: {},
+    /** { [ymd]: { shop: boolean, staffIds: string[] } } */
+    dayClosuresByDate: {},
     nailOptions: [],
     allNailOptions: [],
     serviceCategories: [],
@@ -93,6 +95,30 @@ export const useBookingStore = defineStore('booking', {
         if (!this.blocksByDate[key]) this.blocksByDate[key] = []
         this.blocksByDate[key].push({ ...item, block_date: key })
       }
+      return data
+    },
+    async fetchDayClosuresRange(from, to) {
+      const { data } = await api.get('/api/bookings/day-closures', { params: { from, to } })
+      const next = { ...this.dayClosuresByDate }
+      const fromDate = parseYmd(from)
+      const toDate = parseYmd(to)
+      const dateCursor = new Date(fromDate)
+      while (dateCursor <= toDate) {
+        const key = toLocalYmd(dateCursor)
+        next[key] = { shop: false, staffIds: [] }
+        dateCursor.setDate(dateCursor.getDate() + 1)
+      }
+      for (const item of data || []) {
+        const key = normalizeDateKey(item.schedule_date)
+        if (!next[key]) next[key] = { shop: false, staffIds: [] }
+        if (!item.staff_id) {
+          next[key].shop = true
+        } else {
+          const sid = String(item.staff_id)
+          if (!next[key].staffIds.includes(sid)) next[key].staffIds.push(sid)
+        }
+      }
+      this.dayClosuresByDate = next
       return data
     },
     async fetchDayHoursForDate(date, staffId) {

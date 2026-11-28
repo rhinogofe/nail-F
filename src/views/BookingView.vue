@@ -576,7 +576,19 @@ const canGoNext = computed(() => (
 ))
 
 function isClosedDay(date) {
-  return (bookingStore.blocksByDate[date] || []).some(b => b.is_full_day)
+  // 1) บล็อกทั้งวัน (แท็บเวลา → ปิดทีละวัน)
+  if ((bookingStore.blocksByDate[date] || []).some((b) => b.is_full_day)) return true
+  const closure = bookingStore.dayClosuresByDate[date]
+  // 2) ปิดไม่รับคิวทั้งร้าน (ปฏิทินจอง / เวลาเปิด-ปิดเฉพาะวัน)
+  if (closure?.shop) return true
+  // 3) เลือกช่างแล้ว — ซ่อนวันที่ช่างนั้นปิดรับคิว
+  if (hasStaff.value && selectedStaffId.value) {
+    if (closure?.staffIds?.includes(String(selectedStaffId.value))) return true
+    if (bookingStore.dayClosedByDate[date]) return true
+  }
+  // 4) ไม่มีระบบช่าง — ใช้ธงปิดรายวันที่โหลดมา
+  if (!hasStaff.value && bookingStore.dayClosedByDate[date]) return true
+  return false
 }
 function findFirstOpenDate(fromDate) {
   let cursor = startOfDay(fromDate)
@@ -1046,6 +1058,7 @@ async function refreshBlocksAndEnsureSelection(ensureSelection = false) {
   await Promise.all([
     bookingStore.fetchBlocksRange(from, to),
     bookingStore.fetchExtraHoursRange(from, to),
+    bookingStore.fetchDayClosuresRange(from, to).catch(() => null),
   ])
   if (!ensureSelection) return
 
