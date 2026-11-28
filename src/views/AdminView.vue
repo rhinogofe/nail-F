@@ -872,6 +872,9 @@ async function onNailCalendarAddBooking({ date, staffId, startHour } = {}) {
     const match = bookingAddHourOptions.value.find((opt) => {
       const slot = parseSlotKey(opt.key)
       return slot && Number(slot.startHour) === hour
+    }) || bookingAddHourOptions.value.find((opt) => {
+      const slot = parseSlotKey(opt.key)
+      return slot && Number(slot.startHour) === hour - 1
     })
     if (match) bookingAddSlotKey.value = match.key
   }
@@ -885,14 +888,42 @@ function onNailCalendarEditBooking(item) {
 async function onNailCalendarCompleteBooking(item) {
   nailCalendarRef.value?.closeDrawer?.()
   await markDone(item)
-  nailCalendarRef.value?.reload?.()
+  await nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarConfirmPayment(id) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await confirmPayment(id)
+  await nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarCancelUnpaid(id) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await cancelUnpaid(id)
+  await nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarCancelPaid(id) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await cancelPaid(id)
+  await nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarRestoreBooking(item) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await restoreBooking(item)
+  await nailCalendarRef.value?.reload?.()
+}
+
+async function onNailCalendarDeleteBooking(id) {
+  nailCalendarRef.value?.closeDrawer?.()
+  await deleteBooking(id)
+  await nailCalendarRef.value?.reload?.()
 }
 
 async function onNailCalendarChanged() {
-  await Promise.all([
-    loadBookingCalendarSummary(),
-    nailCalendarRef.value?.reload?.(),
-  ])
+  // calendar component already reloaded itself on move/block; refresh queue-month chips only
+  await loadBookingCalendarSummary()
 }
 
 const settingsSections = [
@@ -5700,11 +5731,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         @add-booking="onNailCalendarAddBooking"
         @edit-booking="onNailCalendarEditBooking"
         @complete-booking="onNailCalendarCompleteBooking"
-        @confirm-payment="(id) => { nailCalendarRef?.closeDrawer?.(); confirmPayment(id).then(() => nailCalendarRef?.reload?.()) }"
-        @cancel-unpaid="(id) => { nailCalendarRef?.closeDrawer?.(); cancelUnpaid(id).then(() => nailCalendarRef?.reload?.()) }"
-        @cancel-paid="(id) => { nailCalendarRef?.closeDrawer?.(); cancelPaid(id).then(() => nailCalendarRef?.reload?.()) }"
-        @restore-booking="(item) => { nailCalendarRef?.closeDrawer?.(); restoreBooking(item).then(() => nailCalendarRef?.reload?.()) }"
-        @delete-booking="(id) => { nailCalendarRef?.closeDrawer?.(); deleteBooking(id).then(() => nailCalendarRef?.reload?.()) }"
+        @confirm-payment="onNailCalendarConfirmPayment"
+        @cancel-unpaid="onNailCalendarCancelUnpaid"
+        @cancel-paid="onNailCalendarCancelPaid"
+        @restore-booking="onNailCalendarRestoreBooking"
+        @delete-booking="onNailCalendarDeleteBooking"
         @changed="onNailCalendarChanged"
       />
     </section>

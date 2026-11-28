@@ -8,6 +8,17 @@ import {
   normalizeShopLastBookingHour,
   normalizeBookingSlotHours,
 } from '../utils/bookingSlots'
+import {
+  CAL_ROW_H,
+  addDaysYmd,
+  assignLanes as assignLanesUtil,
+  bookingRangeM as bookingRangeMUtil,
+  contiguousHours,
+  formatDateKey,
+  rangesOverlap,
+  snapMinutes,
+  styleForMinutes as styleForMinutesUtil,
+} from '../utils/nailBookingCalendar'
 
 const props = defineProps({
   active: { type: Boolean, default: true },
@@ -82,22 +93,6 @@ function savedDays() {
   }
 }
 
-function addDaysYmd(ymd, n) {
-  const [y, m, d] = String(ymd).split('-').map(Number)
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + n))
-  return dt.toISOString().slice(0, 10)
-}
-
-function formatDateKey(value) {
-  if (!value) return ''
-  if (typeof value === 'string') return value.slice(0, 10)
-  try {
-    return new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })
-  } catch {
-    return ''
-  }
-}
-
 function weekday(ymd) {
   const [y, m, d] = ymd.split('-').map(Number)
   return ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][new Date(y, m - 1, d).getDay()]
@@ -132,22 +127,10 @@ function kindOf(status) {
   return 'booked'
 }
 
-function bookingStartHour(item) {
-  return Number(item.start_hour)
-}
-
-const ROW_H = 48 // px ต่อ 1 ชั่วโมง — ใช้วางแถบตามนาทีจริง
+const ROW_H = CAL_ROW_H
 
 function bookingRangeM(item) {
-  const startM = Number(item.start_hour) * 60 + Number(item.start_minute ?? 0)
-  let endM
-  if (item.end_hour != null) {
-    endM = Number(item.end_hour) * 60 + Number(item.end_minute ?? 0)
-  } else {
-    endM = startM + normalizeBookingSlotHours(slotHours.value) * 60
-  }
-  if (!Number.isFinite(endM) || endM <= startM) endM = startM + 30
-  return { startM, endM }
+  return bookingRangeMUtil(item, normalizeBookingSlotHours(slotHours.value))
 }
 
 const today = computed(() => bangkokToday())
@@ -190,25 +173,36 @@ const hours = computed(() => {
     const toH = Math.max(fromH, Math.ceil(endM / 60) - 1)
     for (let h = fromH; h <= toH; h += 1) set.add(h)
   }
-  return [...set].filter((h) => h >= 0 && h <= 23).sort((a, b) => a - b)
+  return contiguousHours(set)
 })
 
 const activeStaffList = computed(() =>
   (staffList.value || []).filter((s) => s.is_active !== false)
 )
 
-const closedDays = computed(() => {
+/** วันปิดรับคิว: shop = ปิดทั้งร้าน, staff = ปิดเฉพาะช่างที่เลือก */
+const closedDayMeta = computed(() => {
   const map = {}
   const staffId = staffFilter.value
   for (const item of closures.value || []) {
     const key = formatDateKey(item.schedule_date)
     if (!key) continue
-    if (staffId) {
-      // ปิดของช่างนี้ หรือปิดทั้งร้าน
-      if (!item.staff_id || String(item.staff_id) === String(staffId)) map[key] = true
-    } else if (!item.staff_id) {
-      map[key] = true
+    if (!map[key]) map[key] = { shop: false, staff: false }
+    if (!item.staff_id) {
+      map[key].shop = true
+    } else if (staffId && String(item.staff_id) === String(staffId)) {
+      map[key].staff = true
     }
+  }
+  return map
+})
+
+const closedDays = computed(() => {
+  const map = {}
+  const staffId = staffFilter.value
+  for (const [key, meta] of Object.entries(closedDayMeta.value)) {
+    if (meta.shop) map[key] = true
+    else if (staffId && meta.staff) map[key] = true
   }
   return map
 })
@@ -278,33 +272,12 @@ function clampRangeToTimeline(startM, endM) {
 }
 
 function styleForMinutes(startM, endM, lane = 0, laneCount = 1) {
-  const top = ((startM - timelineStartM.value) / 60) * ROW_H
-  const height = Math.max(14, ((endM - startM) / 60) * ROW_H)
-  return {
-    top: `${top}px`,
-    height: `${height}px`,
-    left: `calc(${(lane / laneCount) * 100}% + 2px)`,
-    width: `calc(${100 / laneCount}% - 4px)`,
-  }
+  return styleForMinutesUtil(startM, endM, timelineStartM.value, ROW_H, lane, laneCount)
 }
 
-/** จัดเลนเมื่อคิวซ้อนกัน (เช่น ดูทั้งร้านหลายช่าง) — คิวต่อกันนาทีชนกันอยู่เลนเดียวกัน */
+/** จัดเลนเมื่อคิวซ้อนกัน — คิวต่อกันนาทีชนกันอยู่เลนเดียวกัน */
 function assignLanes(items) {
-  const sorted = [...items].sort((a, b) => bookingRangeM(a).startM - bookingRangeM(b).startM)
-  const laneEnds = []
-  const placed = []
-  for (const item of sorted) {
-    const { startM, endM } = bookingRangeM(item)
-    let lane = laneEnds.findIndex((end) => end <= startM + 0.5)
-    if (lane < 0) {
-      lane = laneEnds.length
-      laneEnds.push(endM)
-    } else {
-      laneEnds[lane] = endM
-    }
-    placed.push({ item, startM, endM, lane })
-  }
-  const laneCount = Math.max(1, laneEnds.length)
+  const { placed, laneCount } = assignLanesUtil(items, normalizeBookingSlotHours(slotHours.value))
   return placed.map((p) => {
     const clipped = clampRangeToTimeline(p.startM, p.endM)
     if (!clipped) return null
@@ -400,6 +373,7 @@ function isHourBlocked(day, hour) {
 }
 
 const dayTimelines = computed(() => dates.value.map((day) => {
+  // แถบตารางไม่รวมยกเลิก — ดู/คืนสถานะจากแผงชั่วโมงว่าง (รายการคิวช่วงนี้)
   const dayItems = visibleBookings.value.filter(
     (item) => formatDateKey(item.booking_date) === day && item.status !== 'cancelled'
   )
@@ -521,6 +495,16 @@ function openBookingDetail(item, day, event) {
   }
 }
 
+function bookingsInHour(day, hour) {
+  const start = Number(hour) * 60
+  const end = start + 60
+  return visibleBookings.value.filter((item) => {
+    if (formatDateKey(item.booking_date) !== day) return false
+    const r = bookingRangeM(item)
+    return rangesOverlap(start, end, r.startM, r.endM)
+  })
+}
+
 function openEmptyPanel(day, hour) {
   detail.value = null
   dayPanel.value = {
@@ -529,6 +513,20 @@ function openEmptyPanel(day, hour) {
     closedDay: Boolean(closedDays.value[day]),
     blocked: isHourBlocked(day, hour),
     past: day < today.value,
+    bookings: bookingsInHour(day, hour),
+  }
+}
+
+function refreshDayPanel() {
+  if (!dayPanel.value) return
+  const { day, hour } = dayPanel.value
+  dayPanel.value = {
+    day,
+    hour,
+    closedDay: Boolean(closedDays.value[day]),
+    blocked: isHourBlocked(day, hour),
+    past: day < today.value,
+    bookings: bookingsInHour(day, hour),
   }
 }
 
@@ -550,11 +548,23 @@ function endDrag() {
   dropAt.value = null
 }
 
+function onDragEnd() {
+  // ให้ drop ทำงานก่อน — บางเบราว์เซอร์ยิง dragend ก่อน/คู่กับ drop
+  setTimeout(() => {
+    if (!saving.value) endDrag()
+  }, 50)
+}
+
 function minutesFromDayCol(colEl, clientY) {
+  if (!colEl) return timelineStartM.value
   const rect = colEl.getBoundingClientRect()
   const y = Math.max(0, Math.min(rect.height, clientY - rect.top))
   const raw = timelineStartM.value + (y / ROW_H) * 60
-  return Math.round(raw / 5) * 5
+  return snapMinutes(raw, 5)
+}
+
+function dayColFromEvent(event) {
+  return event.currentTarget?.closest?.('.day-col') || event.currentTarget
 }
 
 function onDayColClick(day, event) {
@@ -573,25 +583,24 @@ function onDragStart(item, day, event) {
     item,
     fromDay: day,
     fromStartM: range.startM,
-    durationM: range.endM - range.startM,
+    durationM: Math.max(15, range.endM - range.startM),
   }
+  drag.value = dragData
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', String(item.id))
-  setTimeout(() => { if (dragData) drag.value = dragData }, 0)
 }
 
-function rangesOverlap(a0, a1, b0, b1) {
-  return a0 < b1 && b0 < a1
-}
-
-function dropCheck(day, startM) {
-  const moving = dragData
+function dropCheck(moving, day, startM) {
   if (!moving) return { ok: false, reason: '' }
   if (closedDays.value[day]) return { ok: false, reason: 'วันนี้ปิดไม่รับคิว' }
   const endM = startM + moving.durationM
-  const hour = Math.floor(startM / 60)
-  if (isHourBlocked(day, hour)) return { ok: false, reason: 'ช่วงนี้ปิดไม่ให้จอง' }
-  if (day === moving.fromDay && Math.abs(startM - moving.fromStartM) < 1) {
+  // ตรวจทั้งชั่วโมงที่ช่วงใหม่วิ่งผ่าน
+  for (let m = startM; m < endM; m += 60) {
+    const hour = Math.floor(m / 60)
+    const blocked = isHourBlocked(day, hour)
+    if (blocked) return { ok: false, reason: 'ช่วงนี้ปิดไม่ให้จอง' }
+  }
+  if (day === moving.fromDay && Math.abs(startM - moving.fromStartM) < 5) {
     return { ok: false, reason: '' }
   }
   const others = visibleBookings.value.filter(
@@ -611,38 +620,56 @@ function dropCheck(day, startM) {
 function onDayDragOver(day, event) {
   if (!dragData) return
   event.preventDefault()
-  const startM = minutesFromDayCol(event.currentTarget, event.clientY)
-  const check = dropCheck(day, startM)
+  event.stopPropagation()
+  const col = dayColFromEvent(event)
+  const startM = minutesFromDayCol(col, event.clientY)
+  const check = dropCheck(dragData, day, startM)
   event.dataTransfer.dropEffect = check.ok ? 'move' : 'none'
   dropAt.value = { day, startM, ok: check.ok }
 }
 
 async function onDayDrop(day, event) {
   event.preventDefault()
+  event.stopPropagation()
   const moving = dragData
-  const startM = minutesFromDayCol(event.currentTarget, event.clientY)
-  endDrag()
   if (!moving) return
-  const check = dropCheck(day, startM)
+  const col = dayColFromEvent(event)
+  const startM = minutesFromDayCol(col, event.clientY)
+  const check = dropCheck(moving, day, startM)
+  // เคลียร์หลังตรวจแล้วเท่านั้น
+  endDrag()
   if (!check.ok) {
     if (check.reason) {
       await swal.fire({ icon: 'info', title: 'ย้ายคิวไม่ได้', text: check.reason })
     }
     return
   }
-  await moveBooking(moving.item, day, Math.floor(startM / 60), startM % 60)
+  const hour = Math.floor(startM / 60)
+  const minute = ((startM % 60) + 60) % 60
+  await moveBooking(moving.item, day, hour, minute)
 }
 
 async function moveBooking(item, day, hour, minute = 0) {
   saving.value = true
   errorText.value = ''
   try {
-    await api.patch(`/api/admin/bookings/${item.id}`, {
-      total: item.total != null && item.total !== '' ? Number(item.total) : 0,
+    const totalNum = Number(item.total)
+    const payload = {
+      total: Number.isFinite(totalNum) && totalNum >= 0 ? totalNum : 0,
       booking_date: day,
-      start_hour: hour,
-      start_minute: minute,
-    })
+      start_hour: Number(hour),
+      start_minute: Number(minute) || 0,
+    }
+    // คงความยาวเดิมถ้ามี end ชัดเจน (ไม่ส่ง nailoption_ids — API คงบริการเดิมเอง)
+    if (item.end_hour != null) {
+      const { startM, endM } = bookingRangeM(item)
+      const duration = Math.max(15, endM - startM)
+      const newStart = Number(hour) * 60 + (Number(minute) || 0)
+      const newEnd = newStart + duration
+      payload.end_hour = Math.floor(newEnd / 60)
+      payload.end_minute = newEnd % 60
+    }
+    await api.patch(`/api/admin/bookings/${item.id}`, payload)
     await load()
     emit('changed')
   } catch (err) {
@@ -678,8 +705,8 @@ async function blockHour() {
       end_hour: hour + 1,
       note: 'ปิดจากปฏิทินจอง',
     })
-    closeDrawer()
     await load()
+    refreshDayPanel()
     emit('changed')
   } catch (err) {
     await swal.fire({
@@ -707,8 +734,8 @@ async function unblockHour() {
   saving.value = true
   try {
     await api.delete(`/api/admin/blocks/${block.id}`)
-    closeDrawer()
     await load()
+    refreshDayPanel()
     emit('changed')
   } catch (err) {
     await swal.fire({
@@ -723,9 +750,25 @@ async function unblockHour() {
 
 async function toggleDayClosure() {
   if (!dayPanel.value || saving.value) return
+  const day = dayPanel.value.day
+  const meta = closedDayMeta.value[day] || { shop: false, staff: false }
   const closing = !dayPanel.value.closedDay
+  const forStaff = Boolean(staffFilter.value)
+
+  // แท็บช่างเห็นวันปิดทั้งร้าน — ต้องไปแท็บทั้งร้านเพื่อเปิด
+  if (!closing && forStaff && meta.shop) {
+    await swal.fire({
+      icon: 'info',
+      title: 'วันนี้ปิดทั้งร้าน',
+      text: 'สลับไปแท็บ «ทั้งร้าน» แล้วเปิดรับคิวอีกครั้ง',
+    })
+    return
+  }
+
   const ok = await swal.fire({
-    title: closing ? 'ปิดไม่รับคิวทั้งวัน?' : 'เปิดรับคิวทั้งวันอีกครั้ง?',
+    title: closing
+      ? (forStaff ? 'ปิดไม่รับคิวทั้งวันของช่างนี้?' : 'ปิดไม่รับคิวทั้งวัน?')
+      : (forStaff ? 'เปิดรับคิวทั้งวันของช่างนี้อีกครั้ง?' : 'เปิดรับคิวทั้งวันอีกครั้ง?'),
     icon: 'warning',
     showCancelButton: true,
     confirmButtonText: closing ? 'ปิดทั้งวัน' : 'เปิดรับคิว',
@@ -734,12 +777,15 @@ async function toggleDayClosure() {
   if (!ok.isConfirmed) return
   saving.value = true
   try {
-    await api.post('/api/admin/day-closures', {
-      schedule_date: dayPanel.value.day,
+    const body = {
+      schedule_date: day,
       closed: closing,
-    })
-    dayPanel.value = { ...dayPanel.value, closedDay: closing }
+    }
+    // แท็บช่าง = ปิด/เปิดเฉพาะช่าง ไม่กระทบทั้งร้าน
+    if (staffFilter.value) body.staff_id = staffFilter.value
+    await api.post('/api/admin/day-closures', body)
     await load()
+    refreshDayPanel()
     emit('changed')
   } catch (err) {
     await swal.fire({
@@ -909,7 +955,11 @@ defineExpose({ reload: load, closeDrawer })
           </div>
         </div>
 
-        <div class="cal-body" :style="{ height: `${timelineHeightPx}px` }">
+        <div
+          class="cal-body"
+          :class="{ 'is-dragging': !!drag }"
+          :style="{ height: `${timelineHeightPx}px` }"
+        >
           <div class="time-rail sticky-room">
             <div
               v-for="hour in hours"
@@ -934,7 +984,6 @@ defineExpose({ reload: load, closeDrawer })
             }"
             @click="onDayColClick(col.day, $event)"
             @dragover="onDayDragOver(col.day, $event)"
-            @dragleave="dropAt = null"
             @drop="onDayDrop(col.day, $event)"
           >
             <div
@@ -970,7 +1019,9 @@ defineExpose({ reload: load, closeDrawer })
               :draggable="canDragBooking(bar.item)"
               :title="`${timeLabel(bar.item)} ${bar.item.user_name || ''}`"
               @dragstart="onDragStart(bar.item, col.day, $event)"
-              @dragend="endDrag"
+              @dragend="onDragEnd"
+              @dragover="onDayDragOver(col.day, $event)"
+              @drop="onDayDrop(col.day, $event)"
               @click.stop="openBookingDetail(bar.item, col.day, $event)"
             >
               <span class="guest">
@@ -1036,7 +1087,15 @@ defineExpose({ reload: load, closeDrawer })
             <template v-else-if="dayPanel">
               <section class="card">
                 <h4>{{ dayPanel.day }} · {{ pad2(dayPanel.hour) }}:00–{{ pad2(dayPanel.hour + 1) }}:00</h4>
-                <p v-if="dayPanel.closedDay" class="note warn">วันนี้ปิดไม่รับคิวทั้งวัน</p>
+                <p v-if="dayPanel.closedDay" class="note warn">
+                  {{
+                    staffFilter && closedDayMeta[dayPanel.day]?.shop
+                      ? 'วันนี้ปิดไม่รับคิวทั้งร้าน'
+                      : staffFilter
+                        ? 'วันนี้ช่างนี้ปิดไม่รับคิว'
+                        : 'วันนี้ปิดไม่รับคิวทั้งวัน'
+                  }}
+                </p>
                 <p v-else-if="dayPanel.blocked" class="note warn">ช่วงเวลานี้ถูกปิดไม่ให้จอง</p>
                 <p v-else-if="dayPanel.past" class="note">ช่วงย้อนหลัง — ดูประวัติหรือเพิ่มคิวย้อนหลังได้</p>
                 <p v-else class="note ok">ว่าง — เพิ่มคิวหรือปิดไม่ให้จองช่วงนี้ได้</p>
@@ -1060,7 +1119,13 @@ defineExpose({ reload: load, closeDrawer })
                   class="btn ghost wide"
                   :disabled="saving"
                   @click="toggleDayClosure"
-                >{{ dayPanel.closedDay ? 'เปิดรับคิวทั้งวันอีกครั้ง' : 'ปิดไม่รับคิวทั้งวัน' }}</button>
+                >{{
+                  dayPanel.closedDay
+                    ? (staffFilter && closedDayMeta[dayPanel.day]?.shop
+                      ? 'วันนี้ปิดทั้งร้าน (เปิดที่แท็บทั้งร้าน)'
+                      : 'เปิดรับคิวทั้งวันอีกครั้ง')
+                    : (staffFilter ? 'ปิดไม่รับคิวทั้งวันของช่างนี้' : 'ปิดไม่รับคิวทั้งวัน')
+                }}</button>
               </section>
 
               <section v-if="dayPanel.bookings?.length" class="card">
@@ -1285,6 +1350,9 @@ defineExpose({ reload: load, closeDrawer })
 .bar[draggable="true"] { cursor: grab; }
 .bar[draggable="true"]:active { cursor: grabbing; }
 .bar.dragging { opacity: .4; }
+/* ระหว่างลาก ให้วางลงพื้นวันได้ ไม่โดนแถบอื่นบัง */
+.cal-body.is-dragging .bar:not(.dragging) { pointer-events: none; }
+.cal-body.is-dragging .blocked-bar { pointer-events: none; }
 .today-line {
   position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
   background: #0a5a96; pointer-events: none; z-index: 1;
