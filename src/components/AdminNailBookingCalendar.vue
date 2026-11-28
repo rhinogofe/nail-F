@@ -810,6 +810,12 @@ function onDayDragOver(day, event) {
   dropAt.value = { day, startM: check.startM ?? rawStartM, ok: check.ok }
 }
 
+function formatHmFromMinutes(totalM) {
+  const m = ((Number(totalM) % 60) + 60) % 60
+  const h = Math.floor(Number(totalM) / 60)
+  return `${pad2(h)}:${pad2(m)}`
+}
+
 async function onDayDrop(day, event) {
   event.preventDefault()
   event.stopPropagation()
@@ -829,6 +835,25 @@ async function onDayDrop(day, event) {
   const hour = Math.floor(startM / 60)
   const minute = ((startM % 60) + 60) % 60
   const slotEnd = check.slot ? slotEndMinutes(check.slot) : null
+  const fromLabel = `${moving.fromDay} ${timeLabel(moving.item)}`
+  const toEndM = slotEnd != null && slotEnd > startM
+    ? slotEnd
+    : startM + moving.durationM
+  const toLabel = `${day} ${formatHmFromMinutes(startM)}–${formatHmFromMinutes(toEndM)}`
+  const guest = moving.item.user_name || 'คิวนี้'
+  const confirm = await swal.fire({
+    title: 'ยืนยันย้ายคิว?',
+    html: `<div style="text-align:left;line-height:1.55">
+      <div><b>${guest}</b></div>
+      <div>จาก: ${fromLabel}</div>
+      <div>ไป: ${toLabel}</div>
+    </div>`,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'ย้ายคิว',
+    cancelButtonText: 'ยกเลิก',
+  })
+  if (!confirm.isConfirmed) return
   await moveBooking(moving.item, day, hour, minute, slotEnd)
 }
 
@@ -858,6 +883,19 @@ async function moveBooking(item, day, hour, minute = 0, openSlotEndM = null) {
     await api.patch(`/api/admin/bookings/${item.id}`, payload)
     await load()
     emit('changed')
+    const endLabel = payload.end_hour != null
+      ? `${pad2(payload.end_hour)}:${pad2(payload.end_minute || 0)}`
+      : ''
+    const when = endLabel
+      ? `${day} ${pad2(payload.start_hour)}:${pad2(payload.start_minute || 0)}–${endLabel}`
+      : `${day} ${pad2(payload.start_hour)}:${pad2(payload.start_minute || 0)}`
+    await swal.fire({
+      icon: 'success',
+      title: 'ย้ายคิวสำเร็จ',
+      text: `${item.user_name || 'คิว'} → ${when}`,
+      timer: 1800,
+      showConfirmButton: false,
+    })
   } catch (err) {
     errorText.value = err?.response?.data?.error || 'ย้ายคิวไม่สำเร็จ'
     await swal.fire({
