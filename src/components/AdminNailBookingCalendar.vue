@@ -126,12 +126,28 @@ function pad2(n) {
 }
 
 function timeLabel(item) {
+  const parts = timeParts(item)
+  return parts.end ? `${parts.start}–${parts.end}` : parts.start
+}
+
+/** แยกเวลาเริ่ม/จบ — บนมือถือขึ้นคนละบรรทัดจะไม่โดนตัด */
+function timeParts(item) {
   const sh = Number(item.start_hour)
   const sm = Number(item.start_minute ?? 0)
-  const eh = item.end_hour != null ? Number(item.end_hour) : null
+  const start = `${pad2(sh)}:${pad2(sm)}`
+  if (item.end_hour == null || Number.isNaN(Number(item.end_hour))) {
+    return { start, end: '' }
+  }
+  const eh = Number(item.end_hour)
   const em = Number(item.end_minute ?? 0)
-  if (eh == null || Number.isNaN(eh)) return `${pad2(sh)}:${pad2(sm)}`
-  return `${pad2(sh)}:${pad2(sm)}–${pad2(eh)}:${pad2(em)}`
+  return { start, end: `${pad2(eh)}:${pad2(em)}` }
+}
+
+function openLabelParts(label) {
+  const raw = String(label || '')
+  const m = raw.match(/^(\d{1,2}:\d{2})\s*[–-]\s*(\d{1,2}:\d{2})/)
+  if (m) return { start: m[1], end: m[2] }
+  return { start: raw, end: '' }
 }
 
 function kindOf(status) {
@@ -354,6 +370,7 @@ function assignLanes(items) {
       lane: p.lane,
       laneCount,
       kind: kindOf(p.item.status),
+      time: timeParts(p.item),
       style: styleForMinutes(clipped.startM, clipped.endM, p.lane, laneCount),
     }
   }).filter(Boolean)
@@ -473,11 +490,15 @@ function openSlotBarsForDay(day, excludeBookingId = null) {
       const endM = slotEndMinutes(slot)
       const clipped = clampRangeToTimeline(startM, endM)
       if (!clipped) return null
+      const label = slotLabel(slot)
+      const parts = openLabelParts(label)
       return {
         slot,
         startM: clipped.startM,
         endM: clipped.endM,
-        label: slotLabel(slot),
+        label,
+        timeStart: parts.start,
+        timeEnd: parts.end,
         style: styleForMinutes(clipped.startM, clipped.endM, 0, 1),
       }
     })
@@ -1260,8 +1281,11 @@ defineExpose({ reload: load, closeDrawer })
               @drop="onDayDrop(col.day, $event)"
             >
               <span class="guest">
-                <span class="guest-time">ว่าง</span>
-                <span class="guest-who">{{ open.label }}</span>
+                <span class="guest-time">
+                  <span>{{ open.timeStart }}</span>
+                  <span v-if="open.timeEnd">–{{ open.timeEnd }}</span>
+                </span>
+                <span class="guest-who">ว่าง</span>
               </span>
             </div>
 
@@ -1286,7 +1310,10 @@ defineExpose({ reload: load, closeDrawer })
               @click.stop="openBookingDetail(bar.item, col.day, $event)"
             >
               <span class="guest">
-                <span class="guest-time">{{ timeLabel(bar.item) }}</span>
+                <span class="guest-time">
+                  <span>{{ bar.time.start }}</span>
+                  <span v-if="bar.time.end">–{{ bar.time.end }}</span>
+                </span>
                 <span class="guest-who">
                   {{ bar.item.user_name || '-' }}
                   <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
@@ -1650,12 +1677,17 @@ defineExpose({ reload: load, closeDrawer })
   white-space: normal;
 }
 .guest-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.guest-time > span {
   display: block;
   max-width: 100%;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
 }
 .guest-who {
   display: block;
@@ -1817,12 +1849,17 @@ defineExpose({ reload: load, closeDrawer })
   }
   .guest {
     font-size: 10px;
-    padding: 1px 4px;
-    gap: 1px;
+    padding: 1px 3px;
+    gap: 0;
+    line-height: 1.05;
   }
-  .guest-time,
-  .guest-who {
+  .guest-time {
     font-size: 10px;
+    line-height: 1.05;
+  }
+  .guest-who {
+    font-size: 9px;
+    margin-top: 1px;
   }
   .cal-legend small {
     display: none;
