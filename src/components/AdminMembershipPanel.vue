@@ -18,6 +18,7 @@ const saving = ref(false)
 const errorMessage = ref('')
 const notice = ref('')
 const editingId = ref('')
+const formOpen = ref(false)
 const form = ref(emptyForm())
 
 function emptyForm() {
@@ -74,6 +75,13 @@ async function loadAll() {
   }
 }
 
+function openCreate() {
+  editingId.value = ''
+  form.value = emptyForm()
+  errorMessage.value = ''
+  formOpen.value = true
+}
+
 function editPackage(item) {
   editingId.value = item.id
   form.value = {
@@ -83,9 +91,13 @@ function editPackage(item) {
     quantity: Number(item.quantity),
     is_active: item.is_active !== false,
   }
+  errorMessage.value = ''
+  formOpen.value = true
 }
 
-function resetForm() {
+function closeForm() {
+  if (saving.value) return
+  formOpen.value = false
   editingId.value = ''
   form.value = emptyForm()
 }
@@ -110,7 +122,9 @@ async function savePackage() {
       await api.post('/api/admin/membership/packages', payload)
       notice.value = 'สร้างแพ็กเกจแล้ว'
     }
-    resetForm()
+    formOpen.value = false
+    editingId.value = ''
+    form.value = emptyForm()
     await loadAll()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'บันทึกไม่สำเร็จ'
@@ -125,7 +139,7 @@ async function removePackage(item) {
   try {
     const { data } = await api.delete(`/api/admin/membership/packages/${item.id}`)
     notice.value = data?.message || 'ลบแพ็กเกจแล้ว'
-    if (editingId.value === item.id) resetForm()
+    if (editingId.value === item.id) closeForm()
     await loadAll()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'ลบไม่สำเร็จ'
@@ -174,44 +188,15 @@ onUnmounted(clearSlipUrls)
 
 <template>
   <div class="member-admin">
-    <div class="admin-section-head">
-      <h3>เมมเบอร์</h3>
-      <p class="muted">สร้างแพ็กแบบจำนวนครั้งหรือเครดิต ราคาตั้งเอง ใช้ได้เฉพาะสาขานี้</p>
-    </div>
-    <p v-if="errorMessage" class="note warn">{{ errorMessage }}</p>
-    <p v-if="notice" class="note ok">{{ notice }}</p>
-
-    <form class="package-form" @submit.prevent="savePackage">
-      <label>
-        ชื่อแพ็กเกจ
-        <input v-model="form.name" class="admin-input" maxlength="80" required />
-      </label>
-      <label>
-        ประเภท
-        <select v-model="form.kind" class="admin-input" :disabled="!!editingId">
-          <option value="visits">จำนวนครั้ง</option>
-          <option value="credits">เครดิต</option>
-        </select>
-      </label>
-      <label>
-        ราคา (บาท)
-        <input v-model.number="form.price" class="admin-input" type="number" min="0" step="1" required />
-      </label>
-      <label>
-        {{ form.kind === 'credits' ? 'จำนวนเครดิต' : 'จำนวนครั้ง' }}
-        <input v-model.number="form.quantity" class="admin-input" type="number" min="1" step="1" required />
-      </label>
-      <label class="check">
-        <input v-model="form.is_active" type="checkbox" />
-        เปิดขาย
-      </label>
-      <div class="actions">
-        <button type="submit" class="btn primary" :disabled="saving">
-          {{ editingId ? 'บันทึกแพ็กเกจ' : 'สร้างแพ็กเกจ' }}
-        </button>
-        <button v-if="editingId" type="button" class="btn" @click="resetForm">ยกเลิกแก้ไข</button>
+    <div class="member-head">
+      <div class="admin-section-head">
+        <h3>เมมเบอร์</h3>
+        <p class="muted">สร้างแพ็กแบบจำนวนครั้งหรือเครดิต ราคาตั้งเอง ใช้ได้เฉพาะสาขานี้</p>
       </div>
-    </form>
+      <button type="button" class="btn primary" @click="openCreate">เพิ่มแพ็คเกจ</button>
+    </div>
+    <p v-if="errorMessage && !formOpen" class="note warn">{{ errorMessage }}</p>
+    <p v-if="notice" class="note ok">{{ notice }}</p>
 
     <p v-if="loading" class="muted">กำลังโหลด...</p>
     <ul v-else class="list">
@@ -258,22 +243,83 @@ onUnmounted(clearSlipUrls)
         </div>
       </li>
     </ul>
+    <Teleport to="body">
+      <div v-if="formOpen" class="member-modal" @click.self="closeForm">
+        <form class="member-dialog" @submit.prevent="savePackage">
+          <h3>{{ editingId ? 'แก้ไขแพ็คเกจ' : 'เพิ่มแพ็คเกจ' }}</h3>
+          <p v-if="errorMessage" class="note warn">{{ errorMessage }}</p>
+          <label>
+            ชื่อแพ็กเกจ
+            <input v-model="form.name" class="admin-input" maxlength="80" required />
+          </label>
+          <label>
+            ประเภท
+            <select v-model="form.kind" class="admin-input" :disabled="!!editingId">
+              <option value="visits">จำนวนครั้ง</option>
+              <option value="credits">เครดิต</option>
+            </select>
+          </label>
+          <label>
+            ราคา (บาท)
+            <input v-model.number="form.price" class="admin-input" type="number" min="0" step="1" required />
+          </label>
+          <label>
+            {{ form.kind === 'credits' ? 'จำนวนเครดิต' : 'จำนวนครั้ง' }}
+            <input v-model.number="form.quantity" class="admin-input" type="number" min="1" step="1" required />
+          </label>
+          <label class="check">
+            <input v-model="form.is_active" type="checkbox" />
+            เปิดขาย
+          </label>
+          <div class="actions">
+            <button type="button" class="btn" :disabled="saving" @click="closeForm">ยกเลิก</button>
+            <button type="submit" class="btn primary" :disabled="saving">
+              {{ saving ? 'กำลังบันทึก...' : 'บันทึก' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 .member-admin { display: flex; flex-direction: column; gap: 12px; }
-.package-form, .list li {
+.member-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.member-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
   display: grid;
-  gap: 10px;
+  place-items: center;
+  padding: 24px;
+  background: rgba(20, 12, 8, .46);
 }
-.package-form label, .check {
+.member-dialog {
+  width: min(100%, 420px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--color-surface-elevated, #fff);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .18);
+  animation: member-pop .28s cubic-bezier(.2, 1.3, .4, 1);
+}
+.member-dialog h3 { margin: 0; }
+.member-dialog label, .check {
   display: flex;
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
 }
 .check { flex-direction: row; align-items: center; }
+.member-dialog .actions { justify-content: flex-end; }
+@keyframes member-pop {
+  from { transform: scale(.86); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .list li, .note {
   border: 1px solid var(--color-border);
@@ -297,8 +343,4 @@ onUnmounted(clearSlipUrls)
 .note.ok { background: color-mix(in srgb, var(--color-success) 16%, white); }
 .note.warn { background: color-mix(in srgb, var(--color-error) 14%, white); }
 h4 { margin: 8px 0 0; }
-@media (min-width: 720px) {
-  .package-form { grid-template-columns: 1.4fr 0.8fr 0.7fr 0.7fr; }
-  .package-form .check, .package-form .actions { grid-column: 1 / -1; }
-}
 </style>
