@@ -37,6 +37,7 @@ const bgn = ref(bangkokToday())
 const bookings = ref([])
 const blocks = ref([])
 const closures = ref([])
+const dayHoursMonth = ref([])
 const openHour = ref(9)
 const lastBookingHour = ref(18)
 const slotHours = ref(1)
@@ -44,6 +45,7 @@ const detail = ref(null)
 const dayPanel = ref(null)
 const staffFilter = ref('')
 const staffList = ref([])
+const staffInitialized = ref(false)
 const drag = ref(null)
 const dropAt = ref(null)
 let dragData = null
@@ -134,7 +136,9 @@ function bookingStartHour(item) {
   return Number(item.start_hour)
 }
 
-function bookingSpanHours(item) {
+const ROW_H = 48 // px ต่อ 1 ชั่วโมง — ใช้วางแถบตามนาทีจริง
+
+function bookingRangeM(item) {
   const startM = Number(item.start_hour) * 60 + Number(item.start_minute ?? 0)
   let endM
   if (item.end_hour != null) {
@@ -142,8 +146,8 @@ function bookingSpanHours(item) {
   } else {
     endM = startM + normalizeBookingSlotHours(slotHours.value) * 60
   }
-  const span = Math.max(1, Math.ceil((endM - startM) / 60))
-  return span
+  if (!Number.isFinite(endM) || endM <= startM) endM = startM + 30
+  return { startM, endM }
 }
 
 const today = computed(() => bangkokToday())
@@ -181,22 +185,57 @@ const hours = computed(() => {
 
   // รวมชั่วโมงที่มีคิวจริง (รวมย้อนหลังนอกเวลาเปิดปกติ)
   for (const item of visibleBookings.value) {
-    const sh = bookingStartHour(item)
-    if (Number.isInteger(sh)) {
-      for (let h = sh; h < sh + bookingSpanHours(item); h += 1) set.add(h)
-    }
+    const { startM, endM } = bookingRangeM(item)
+    const fromH = Math.floor(startM / 60)
+    const toH = Math.max(fromH, Math.ceil(endM / 60) - 1)
+    for (let h = fromH; h <= toH; h += 1) set.add(h)
   }
   return [...set].filter((h) => h >= 0 && h <= 23).sort((a, b) => a - b)
 })
 
+const activeStaffList = computed(() =>
+  (staffList.value || []).filter((s) => s.is_active !== false)
+)
+
 const closedDays = computed(() => {
   const map = {}
+  const staffId = staffFilter.value
   for (const item of closures.value || []) {
     const key = formatDateKey(item.schedule_date)
-    if (key && !item.staff_id) map[key] = true
+    if (!key) continue
+    if (staffId) {
+      // ปิดของช่างนี้ หรือปิดทั้งร้าน
+      if (!item.staff_id || String(item.staff_id) === String(staffId)) map[key] = true
+    } else if (!item.staff_id) {
+      map[key] = true
+    }
   }
   return map
 })
+
+/** ช่วงเวลาเฉพาะวันของช่าง/ร้าน — ใช้ทำช่องนอกเวลาเป็นสีแดง */
+const dayHoursByDate = computed(() => {
+  const map = new Map()
+  for (const item of dayHoursMonth.value || []) {
+    const key = formatDateKey(item.schedule_date)
+    if (!key) continue
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(item)
+  }
+  return map
+})
+
+function hourInsideDayHours(day, hour) {
+  const windows = dayHoursByDate.value.get(day)
+  if (!windows?.length) return true // ไม่ได้ตั้งเฉพาะวัน = ใช้เวลาเปิดร้าน (ทุกช่องในตาราง)
+  const startM = hour * 60
+  const endM = (hour + 1) * 60
+  return windows.some((w) => {
+    const a = Number(w.start_hour) * 60 + Number(w.start_minute ?? 0)
+    const b = Number(w.end_hour) * 60 + Number(w.end_minute ?? 0)
+    return startM < b && endM > a
+  })
+}
 
 const visibleBookings = computed(() => {
   const from = dates.value[0]
@@ -205,25 +244,11 @@ const visibleBookings = computed(() => {
   return (bookings.value || []).filter((item) => {
     const date = formatDateKey(item.booking_date)
     if (!date || date < from || date > to) return false
-    if (staffId && String(item.staff_id || '') !== String(staffId)) return false
+    if (staffId) {
+      if (String(item.staff_id || '') !== String(staffId)) return false
+    }
     return true
   })
-})
-
-const bookingsByDateHour = computed(() => {
-  const map = new Map()
-  for (const item of visibleBookings.value) {
-    if (item.status === 'cancelled') continue
-    const date = formatDateKey(item.booking_date)
-    const hour = bookingStartHour(item)
-    const key = `${date}|${hour}`
-    if (!map.has(key)) map.set(key, [])
-    map.get(key).push(item)
-  }
-  for (const list of map.values()) {
-    list.sort((a, b) => Number(a.start_minute ?? 0) - Number(b.start_minute ?? 0))
-  }
-  return map
 })
 
 const blocksByDate = computed(() => {
@@ -237,121 +262,156 @@ const blocksByDate = computed(() => {
   return map
 })
 
+const timelineStartHour = computed(() => hours.value[0] ?? 9)
+const timelineEndHour = computed(() => {
+  const last = hours.value[hours.value.length - 1]
+  return last == null ? 19 : last + 1
+})
+const timelineStartM = computed(() => timelineStartHour.value * 60)
+const timelineHeightPx = computed(() => Math.max(ROW_H, hours.value.length * ROW_H))
+
+function clampRangeToTimeline(startM, endM) {
+  const a = Math.max(timelineStartM.value, startM)
+  const b = Math.min(timelineEndHour.value * 60, endM)
+  if (b <= a) return null
+  return { startM: a, endM: b }
+}
+
+function styleForMinutes(startM, endM, lane = 0, laneCount = 1) {
+  const top = ((startM - timelineStartM.value) / 60) * ROW_H
+  const height = Math.max(14, ((endM - startM) / 60) * ROW_H)
+  return {
+    top: `${top}px`,
+    height: `${height}px`,
+    left: `calc(${(lane / laneCount) * 100}% + 2px)`,
+    width: `calc(${100 / laneCount}% - 4px)`,
+  }
+}
+
+/** จัดเลนเมื่อคิวซ้อนกัน (เช่น ดูทั้งร้านหลายช่าง) — คิวต่อกันนาทีชนกันอยู่เลนเดียวกัน */
+function assignLanes(items) {
+  const sorted = [...items].sort((a, b) => bookingRangeM(a).startM - bookingRangeM(b).startM)
+  const laneEnds = []
+  const placed = []
+  for (const item of sorted) {
+    const { startM, endM } = bookingRangeM(item)
+    let lane = laneEnds.findIndex((end) => end <= startM + 0.5)
+    if (lane < 0) {
+      lane = laneEnds.length
+      laneEnds.push(endM)
+    } else {
+      laneEnds[lane] = endM
+    }
+    placed.push({ item, startM, endM, lane })
+  }
+  const laneCount = Math.max(1, laneEnds.length)
+  return placed.map((p) => {
+    const clipped = clampRangeToTimeline(p.startM, p.endM)
+    if (!clipped) return null
+    return {
+      item: p.item,
+      startM: clipped.startM,
+      endM: clipped.endM,
+      lane: p.lane,
+      laneCount,
+      kind: kindOf(p.item.status),
+      style: styleForMinutes(clipped.startM, clipped.endM, p.lane, laneCount),
+    }
+  }).filter(Boolean)
+}
+
+function blockedRangesForDay(day) {
+  const ranges = []
+  if (closedDays.value[day]) {
+    ranges.push({
+      startM: timelineStartM.value,
+      endM: timelineEndHour.value * 60,
+      block: null,
+      reason: 'closed-day',
+    })
+    return ranges
+  }
+
+  const windows = dayHoursByDate.value.get(day)
+  if (windows?.length) {
+    const open = windows
+      .map((w) => ({
+        startM: Number(w.start_hour) * 60 + Number(w.start_minute ?? 0),
+        endM: Number(w.end_hour) * 60 + Number(w.end_minute ?? 0),
+      }))
+      .sort((a, b) => a.startM - b.startM)
+    let cursor = timelineStartM.value
+    const endLimit = timelineEndHour.value * 60
+    for (const w of open) {
+      if (w.startM > cursor) {
+        ranges.push({ startM: cursor, endM: Math.min(w.startM, endLimit), block: null, reason: 'outside-hours' })
+      }
+      cursor = Math.max(cursor, w.endM)
+    }
+    if (cursor < endLimit) {
+      ranges.push({ startM: cursor, endM: endLimit, block: null, reason: 'outside-hours' })
+    }
+  }
+
+  for (const block of blocksByDate.value.get(day) || []) {
+    if (block.is_full_day) {
+      ranges.push({
+        startM: timelineStartM.value,
+        endM: timelineEndHour.value * 60,
+        block,
+        reason: 'block',
+      })
+      continue
+    }
+    const start = Number(block.start_hour) * 60
+    const end = Number(block.end_hour) * 60
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      ranges.push({ startM: start, endM: end, block, reason: 'block' })
+    }
+  }
+  return ranges
+    .map((r) => {
+      const clipped = clampRangeToTimeline(r.startM, r.endM)
+      if (!clipped) return null
+      return {
+        ...r,
+        ...clipped,
+        style: styleForMinutes(clipped.startM, clipped.endM, 0, 1),
+      }
+    })
+    .filter(Boolean)
+}
+
 function isHourBlocked(day, hour) {
-  if (closedDays.value[day]) return { full: true, block: null }
+  if (closedDays.value[day]) return { full: true, block: null, reason: 'closed-day' }
+  if (!hourInsideDayHours(day, hour)) {
+    return { full: false, block: null, reason: 'outside-hours' }
+  }
   const list = blocksByDate.value.get(day) || []
   for (const block of list) {
-    if (block.is_full_day) return { full: true, block }
+    if (block.is_full_day) return { full: true, block, reason: 'block' }
     const start = Number(block.start_hour)
     const end = Number(block.end_hour)
     if (Number.isFinite(start) && Number.isFinite(end) && hour >= start && hour < end) {
-      return { full: false, block }
+      return { full: false, block, reason: 'block' }
     }
   }
   return null
 }
 
-/** สร้างเซลล์ต่อคอลัมน์วัน: rowspan ตามชั่วโมงที่ถูกครอบ */
-const segmentsByDate = computed(() => {
-  const map = new Map()
-  const hourList = hours.value
-  for (const day of dates.value) {
-    const segs = []
-    let i = 0
-    while (i < hourList.length) {
-      const hour = hourList[i]
-      const blocked = isHourBlocked(day, hour)
-      const list = bookingsByDateHour.value.get(`${day}|${hour}`) || []
-
-      if (blocked) {
-        let end = i
-        while (end + 1 < hourList.length && isHourBlocked(day, hourList[end + 1])) end += 1
-        segs.push({
-          day,
-          hour,
-          index: i,
-          span: end - i + 1,
-          kind: 'blocked',
-          block: blocked.block,
-          bookings: [],
-          weekend: weekendDays.value.has(day),
-          past: day < today.value,
-        })
-        i = end + 1
-        continue
-      }
-
-      if (list.length) {
-        const span = Math.max(...list.map((item) => bookingSpanHours(item)))
-        const endHour = hour + span
-        let end = i
-        while (end + 1 < hourList.length && hourList[end + 1] < endHour) end += 1
-        segs.push({
-          day,
-          hour,
-          index: i,
-          span: end - i + 1,
-          kind: 'booking',
-          bookings: list,
-          weekend: weekendDays.value.has(day),
-          past: day < today.value,
-        })
-        i = end + 1
-        continue
-      }
-
-      segs.push({
-        day,
-        hour,
-        index: i,
-        span: 1,
-        kind: 'empty',
-        bookings: [],
-        weekend: weekendDays.value.has(day),
-        past: day < today.value,
-      })
-      i += 1
-    }
-    map.set(day, segs)
+const dayTimelines = computed(() => dates.value.map((day) => {
+  const dayItems = visibleBookings.value.filter(
+    (item) => formatDateKey(item.booking_date) === day && item.status !== 'cancelled'
+  )
+  return {
+    day,
+    weekend: weekendDays.value.has(day),
+    past: day < today.value,
+    closed: Boolean(closedDays.value[day]),
+    bars: assignLanes(dayItems),
+    blocks: blockedRangesForDay(day),
   }
-  return map
-})
-
-function segsFor(day) {
-  return segmentsByDate.value.get(day) || []
-}
-
-/** ตารางชั่วโมง×วัน: null = ถูก rowspan จากแถวก่อนหน้าครอบแล้ว */
-const gridRows = computed(() => {
-  const hourList = hours.value
-  const dayList = dates.value
-  const covered = new Set()
-  return hourList.map((hour, hi) => {
-    const cells = dayList.map((day) => {
-      const key = `${day}|${hour}`
-      if (covered.has(key)) return null
-      const seg = segsFor(day).find((s) => s.hour === hour)
-      if (!seg) {
-        return {
-          day,
-          hour,
-          index: hi,
-          span: 1,
-          kind: 'empty',
-          bookings: [],
-          weekend: weekendDays.value.has(day),
-          past: day < today.value,
-        }
-      }
-      for (let s = 0; s < seg.span; s += 1) {
-        const h = hourList[hi + s]
-        if (h != null) covered.add(`${day}|${h}`)
-      }
-      return seg
-    })
-    return { hour, cells }
-  })
-})
+}))
 
 function applyDays(value, input) {
   const next = clampDays(value) || days.value
@@ -390,19 +450,23 @@ async function load() {
   errorText.value = ''
   try {
     const monthList = monthsInRange()
+    const staffParams = staffFilter.value ? { staff_id: staffFilter.value } : {}
     const tasks = [
       api.get('/api/admin/bookings'),
       api.get('/api/admin/settings/shop-hours'),
       api.get('/api/admin/staff').catch(() => ({ data: [] })),
       ...monthList.map((month) => api.get('/api/admin/blocks', { params: { month } })),
-      ...monthList.map((month) => api.get('/api/admin/day-closures', { params: { month } })),
+      ...monthList.map((month) => api.get('/api/admin/day-closures', { params: { month, ...staffParams } })),
+      ...monthList.map((month) => api.get('/api/admin/day-hours', { params: { month, ...staffParams } })),
     ]
     const results = await Promise.all(tasks)
     const bookingsRes = results[0]
     const hoursRes = results[1]
     const staffRes = results[2]
-    const blockResList = results.slice(3, 3 + monthList.length)
-    const closureResList = results.slice(3 + monthList.length)
+    const n = monthList.length
+    const blockResList = results.slice(3, 3 + n)
+    const closureResList = results.slice(3 + n, 3 + 2 * n)
+    const dayHoursResList = results.slice(3 + 2 * n)
 
     bookings.value = Array.isArray(bookingsRes.data) ? bookingsRes.data : []
     staffList.value = Array.isArray(staffRes.data) ? staffRes.data : []
@@ -415,11 +479,36 @@ async function load() {
     )
     blocks.value = blockResList.flatMap((res) => res.data || [])
     closures.value = closureResList.flatMap((res) => res.data || [])
+    dayHoursMonth.value = dayHoursResList.flatMap((res) => res.data || [])
+
+    // ครั้งแรกที่มีช่าง — เลือกช่างคนแรกให้เป็นตารางของตัวเอง
+    if (props.staffEnabled && !staffInitialized.value && activeStaffList.value.length) {
+      staffInitialized.value = true
+      staffFilter.value = activeStaffList.value[0].id
+      const staffMonthParams = { staff_id: staffFilter.value }
+      const [cRes, hRes] = await Promise.all([
+        Promise.all(monthList.map((month) => api.get('/api/admin/day-closures', { params: { month, ...staffMonthParams } }))),
+        Promise.all(monthList.map((month) => api.get('/api/admin/day-hours', { params: { month, ...staffMonthParams } }))),
+      ])
+      closures.value = cRes.flatMap((res) => res.data || [])
+      dayHoursMonth.value = hRes.flatMap((res) => res.data || [])
+    } else if (props.staffEnabled && activeStaffList.value.length) {
+      staffInitialized.value = true
+    }
   } catch (err) {
     errorText.value = err?.response?.data?.error || 'โหลดปฏิทินไม่สำเร็จ'
   } finally {
     loading.value = false
   }
+}
+
+function selectStaff(id) {
+  const next = id === '' || id == null ? '' : id
+  if (String(staffFilter.value || '') === String(next || '')) return
+  staffFilter.value = next
+  staffInitialized.value = true
+  closeDrawer()
+  load()
 }
 
 function openBookingDetail(item, day, event) {
@@ -443,26 +532,6 @@ function openEmptyPanel(day, hour) {
   }
 }
 
-function onCellClick(seg) {
-  if (seg.kind === 'booking' && seg.bookings.length === 1) {
-    openBookingDetail(seg.bookings[0], seg.day)
-    return
-  }
-  if (seg.kind === 'booking' && seg.bookings.length > 1) {
-    dayPanel.value = {
-      day: seg.day,
-      hour: seg.hour,
-      closedDay: false,
-      blocked: null,
-      past: seg.past,
-      bookings: seg.bookings,
-    }
-    detail.value = null
-    return
-  }
-  openEmptyPanel(seg.day, seg.hour)
-}
-
 function closeDrawer() {
   detail.value = null
   dayPanel.value = null
@@ -471,7 +540,6 @@ function closeDrawer() {
 function canDragBooking(item) {
   if (!item) return false
   if (saving.value || loading.value) return false
-  // ทำเสร็จแล้วลากย้ายไม่ได้ · ยกเลิกก็ไม่ลาก
   if (item.status === 'done' || item.status === 'cancelled') return false
   return true
 }
@@ -482,69 +550,90 @@ function endDrag() {
   dropAt.value = null
 }
 
-function onDragStart(item, seg, event) {
+function minutesFromDayCol(colEl, clientY) {
+  const rect = colEl.getBoundingClientRect()
+  const y = Math.max(0, Math.min(rect.height, clientY - rect.top))
+  const raw = timelineStartM.value + (y / ROW_H) * 60
+  return Math.round(raw / 5) * 5
+}
+
+function onDayColClick(day, event) {
+  if (event.target.closest('.bar')) return
+  const mins = minutesFromDayCol(event.currentTarget, event.clientY)
+  openEmptyPanel(day, Math.floor(mins / 60))
+}
+
+function onDragStart(item, day, event) {
   if (!canDragBooking(item)) {
     event.preventDefault()
     return
   }
+  const range = bookingRangeM(item)
   dragData = {
     item,
-    fromDay: seg.day,
-    fromHour: seg.hour,
-    span: bookingSpanHours(item),
+    fromDay: day,
+    fromStartM: range.startM,
+    durationM: range.endM - range.startM,
   }
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', String(item.id))
   setTimeout(() => { if (dragData) drag.value = dragData }, 0)
 }
 
-function dropCheck(seg) {
+function rangesOverlap(a0, a1, b0, b1) {
+  return a0 < b1 && b0 < a1
+}
+
+function dropCheck(day, startM) {
   const moving = dragData
   if (!moving) return { ok: false, reason: '' }
-  if (seg.kind === 'blocked' || closedDays.value[seg.day]) {
-    return { ok: false, reason: 'ช่วงนี้ปิดไม่ให้จอง' }
-  }
-  if (seg.day === moving.fromDay && seg.hour === moving.fromHour) {
+  if (closedDays.value[day]) return { ok: false, reason: 'วันนี้ปิดไม่รับคิว' }
+  const endM = startM + moving.durationM
+  const hour = Math.floor(startM / 60)
+  if (isHourBlocked(day, hour)) return { ok: false, reason: 'ช่วงนี้ปิดไม่ให้จอง' }
+  if (day === moving.fromDay && Math.abs(startM - moving.fromStartM) < 1) {
     return { ok: false, reason: '' }
   }
-  // ชนคิวอื่นในชั่วโมงปลายทาง (ไม่นับตัวเอง)
-  const existing = bookingsByDateHour.value.get(`${seg.day}|${seg.hour}`) || []
-  const conflict = existing.some((b) => b.id !== moving.item.id && b.status !== 'cancelled')
-  if (conflict) return { ok: false, reason: 'มีคิวอื่นอยู่แล้ว' }
+  const others = visibleBookings.value.filter(
+    (b) => formatDateKey(b.booking_date) === day
+      && b.id !== moving.item.id
+      && b.status !== 'cancelled'
+  )
+  for (const b of others) {
+    const r = bookingRangeM(b)
+    if (rangesOverlap(startM, endM, r.startM, r.endM)) {
+      return { ok: false, reason: 'ทับกับคิวอื่น' }
+    }
+  }
   return { ok: true, reason: '' }
 }
 
-function dropClass(seg) {
-  if (!drag.value) return ''
-  const check = dropCheck(seg)
-  if (!check.ok && !check.reason) return ''
-  return check.ok ? 'drop-ok' : 'drop-bad'
-}
-
-function onDragOver(seg, event) {
+function onDayDragOver(day, event) {
   if (!dragData) return
   event.preventDefault()
-  const check = dropCheck(seg)
+  const startM = minutesFromDayCol(event.currentTarget, event.clientY)
+  const check = dropCheck(day, startM)
   event.dataTransfer.dropEffect = check.ok ? 'move' : 'none'
-  dropAt.value = { day: seg.day, hour: seg.hour, ok: check.ok }
+  dropAt.value = { day, startM, ok: check.ok }
 }
 
-async function onDrop(seg, event) {
+async function onDayDrop(day, event) {
   event.preventDefault()
   const moving = dragData
+  const startM = minutesFromDayCol(event.currentTarget, event.clientY)
   endDrag()
   if (!moving) return
-  const check = dropCheck(seg)
+  const check = dropCheck(day, startM)
   if (!check.ok) {
     if (check.reason) {
       await swal.fire({ icon: 'info', title: 'ย้ายคิวไม่ได้', text: check.reason })
     }
     return
   }
-  await moveBooking(moving.item, seg.day, seg.hour)
+  await moveBooking(moving.item, day, Math.floor(startM / 60), startM % 60)
 }
 
-async function moveBooking(item, day, hour) {
+async function moveBooking(item, day, hour, minute = 0) {
   saving.value = true
   errorText.value = ''
   try {
@@ -552,7 +641,7 @@ async function moveBooking(item, day, hour) {
       total: item.total != null && item.total !== '' ? Number(item.total) : 0,
       booking_date: day,
       start_hour: hour,
-      start_minute: Number(item.start_minute ?? 0),
+      start_minute: minute,
     })
     await load()
     emit('changed')
@@ -672,6 +761,11 @@ function requestAdd() {
   })
 }
 
+const selectedStaffName = computed(() => {
+  if (!staffFilter.value) return 'ทั้งร้าน'
+  return activeStaffList.value.find((s) => String(s.id) === String(staffFilter.value))?.name || 'ช่าง'
+})
+
 function requestEdit() {
   if (!detail.value) return
   emit('edit-booking', detail.value)
@@ -726,7 +820,11 @@ defineExpose({ reload: load, closeDrawer })
   <section class="pms-cal nail-cal" aria-label="ปฏิทินจอง">
     <div class="cal-toolbar">
       <div>
-        <h2>ปฏิทินจอง <span>{{ hours.length }} ชม. · {{ dates.length }} วัน</span></h2>
+        <h2>
+          ปฏิทินจอง
+          <span>{{ hours.length }} ชม. · {{ dates.length }} วัน</span>
+          <span v-if="staffEnabled && activeStaffList.length">{{ selectedStaffName }}</span>
+        </h2>
         <p>{{ rangeLabel }}</p>
       </div>
       <div class="days-field">
@@ -764,91 +862,127 @@ defineExpose({ reload: load, closeDrawer })
           <button type="button" :disabled="loading" title="ดูย้อนหลัง 7 วัน" @click="goPastWeek">ย้อนหลัง</button>
         </div>
       </div>
-      <label v-if="staffEnabled && staffList.length" class="grow">ช่าง
-        <select v-model="staffFilter">
-          <option value="">ทุกช่าง</option>
-          <option v-for="s in staffList.filter((x) => x.is_active !== false)" :key="s.id" :value="s.id">
-            {{ s.name }}
-          </option>
-        </select>
-      </label>
       <button type="button" :disabled="loading || saving" @click="load">รีเฟรช</button>
+    </div>
+
+    <div
+      v-if="staffEnabled && activeStaffList.length"
+      class="staff-tabs"
+      role="tablist"
+      aria-label="เลือกช่าง"
+    >
+      <button
+        type="button"
+        role="tab"
+        :class="{ on: !staffFilter }"
+        :aria-selected="!staffFilter"
+        :disabled="loading"
+        @click="selectStaff('')"
+      >ทั้งร้าน</button>
+      <button
+        v-for="s in activeStaffList"
+        :key="s.id"
+        type="button"
+        role="tab"
+        :class="{ on: String(staffFilter) === String(s.id) }"
+        :aria-selected="String(staffFilter) === String(s.id)"
+        :disabled="loading"
+        @click="selectStaff(s.id)"
+      >{{ s.name }}</button>
     </div>
 
     <p v-if="errorText" class="cal-error">{{ errorText }} <button type="button" @click="load">ลองอีกครั้ง</button></p>
 
     <div class="cal-scroll" :aria-busy="loading">
-      <table v-if="hours.length && dates.length">
-        <thead>
-          <tr class="head-days">
-            <th class="sticky-room">เวลา</th>
-            <th
-              v-for="(day, index) in dates"
-              :key="day"
-              :class="{ weekend: weekendDays.has(day), today: day === today, past: day < today }"
+      <div v-if="hours.length && dates.length" class="cal-board">
+        <div class="cal-head">
+          <div class="sticky-room head-label">เวลา</div>
+          <div
+            v-for="(day, index) in dates"
+            :key="`h-${day}`"
+            class="day-head"
+            :class="{ weekend: weekendDays.has(day), today: day === today, past: day < today }"
+          >
+            <small class="month">{{ monthLabel(day, index) }}</small>
+            <b>{{ day.slice(8) }}</b>
+            <small>{{ weekday(day) }}</small>
+          </div>
+        </div>
+
+        <div class="cal-body" :style="{ height: `${timelineHeightPx}px` }">
+          <div class="time-rail sticky-room">
+            <div
+              v-for="hour in hours"
+              :key="`t-${hour}`"
+              class="time-label"
+              :style="{ height: `${ROW_H}px` }"
             >
-              <small class="month">{{ monthLabel(day, index) }}</small>
-              <b>{{ day.slice(8) }}</b>
-              <small>{{ weekday(day) }}</small>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in gridRows" :key="`h-${row.hour}`">
-            <th class="sticky-room">
-              <b>{{ pad2(row.hour) }}:00</b>
-              <small>– {{ pad2(row.hour + 1) }}:00</small>
-            </th>
-            <template v-for="(seg, di) in row.cells" :key="`${dates[di]}-${row.hour}`">
-              <td
-                v-if="seg"
-                :rowspan="seg.span"
-                :class="[
-                  seg.kind === 'empty' ? 'empty' : 'stay',
-                  dropClass(seg),
-                  {
-                    weekend: seg.weekend,
-                    past: seg.past,
-                    blocked: seg.kind === 'blocked',
-                    dragging: drag && drag.fromDay === seg.day && drag.fromHour === seg.hour,
-                  },
-                ]"
-                :title="seg.kind === 'blocked'
-                  ? 'ปิดไม่ให้จอง'
-                  : (seg.bookings[0]?.user_name || (seg.past ? 'ย้อนหลัง · ว่าง' : 'ว่าง'))"
-                @click="onCellClick(seg)"
-                @dragover="onDragOver(seg, $event)"
-                @drop="onDrop(seg, $event)"
-              >
-                <template v-if="seg.kind === 'blocked'">
-                  <div class="bar ooo">
-                    <span class="guest">ปิด</span>
-                  </div>
-                </template>
-                <template v-else-if="seg.kind === 'booking'">
-                  <div
-                    v-for="item in seg.bookings.slice(0, 3)"
-                    :key="item.id"
-                    class="bar stack"
-                    :class="[kindOf(item.status), { past: seg.past && item.status === 'done' }]"
-                    :draggable="canDragBooking(item)"
-                    @dragstart="onDragStart(item, seg, $event)"
-                    @dragend="endDrag"
-                    @click="openBookingDetail(item, seg.day, $event)"
-                  >
-                    <span class="guest">
-                      {{ timeLabel(item) }} {{ item.user_name || '-' }}
-                      <template v-if="item.staff_name"> · {{ item.staff_name }}</template>
-                    </span>
-                  </div>
-                  <div v-if="seg.bookings.length > 3" class="more">+{{ seg.bookings.length - 3 }}</div>
-                </template>
-                <i v-if="seg.day === today" class="today-line" style="left: 0"></i>
-              </td>
-            </template>
-          </tr>
-        </tbody>
-      </table>
+              <b>{{ pad2(hour) }}:00</b>
+            </div>
+          </div>
+
+          <div
+            v-for="col in dayTimelines"
+            :key="col.day"
+            class="day-col"
+            :class="{
+              weekend: col.weekend,
+              past: col.past,
+              closed: col.closed,
+              'drop-ok': dropAt?.day === col.day && dropAt?.ok,
+              'drop-bad': dropAt?.day === col.day && dropAt && !dropAt.ok,
+            }"
+            @click="onDayColClick(col.day, $event)"
+            @dragover="onDayDragOver(col.day, $event)"
+            @dragleave="dropAt = null"
+            @drop="onDayDrop(col.day, $event)"
+          >
+            <div
+              v-for="hour in hours"
+              :key="`g-${col.day}-${hour}`"
+              class="hour-line"
+              :style="{ height: `${ROW_H}px` }"
+            />
+
+            <div
+              v-for="(blk, bi) in col.blocks"
+              :key="`b-${col.day}-${bi}`"
+              class="bar ooo blocked-bar"
+              :style="blk.style"
+              :title="blk.reason === 'closed-day' ? 'ปิดทั้งวัน' : 'ปิดไม่ให้จอง'"
+              @click.stop="openEmptyPanel(col.day, Math.floor(blk.startM / 60))"
+            >
+              <span class="guest">ปิด</span>
+            </div>
+
+            <div
+              v-for="bar in col.bars"
+              :key="bar.item.id"
+              class="bar"
+              :class="[
+                bar.kind,
+                {
+                  past: col.past && bar.item.status === 'done',
+                  dragging: drag?.item?.id === bar.item.id,
+                },
+              ]"
+              :style="bar.style"
+              :draggable="canDragBooking(bar.item)"
+              :title="`${timeLabel(bar.item)} ${bar.item.user_name || ''}`"
+              @dragstart="onDragStart(bar.item, col.day, $event)"
+              @dragend="endDrag"
+              @click.stop="openBookingDetail(bar.item, col.day, $event)"
+            >
+              <span class="guest">
+                {{ timeLabel(bar.item) }} {{ bar.item.user_name || '-' }}
+                <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+              </span>
+            </div>
+
+            <i v-if="col.day === today" class="today-line" />
+          </div>
+        </div>
+      </div>
       <p v-else-if="!loading" class="cal-empty">ไม่มีช่วงเวลาในปฏิทิน</p>
       <p v-if="loading" class="cal-loading">กำลังโหลดปฏิทิน…</p>
     </div>
@@ -859,7 +993,7 @@ defineExpose({ reload: load, closeDrawer })
       <span><i class="done"></i>{{ BOOKING_STATUS.done.label }}</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
-        ซ้าย = เวลา · บน = วันที่ · กดแถบเพื่อแก้ไข · ลากย้ายคิวได้ (ยกเว้นทำเสร็จ) · กดช่องว่างเพื่อเพิ่มคิวหรือปิดเวลา · กดย้อนหลังเพื่อดูอดีต
+        แถบตามนาทีจริง · คิวต่อกัน (เช่น 17:30–18:30 กับ 18:30–19:40) ชนขอบติดกัน · ลากวางย้ายได้ทีละ 5 นาที · ยกเว้นทำเสร็จ
       </small>
     </footer>
 
@@ -1025,88 +1159,134 @@ defineExpose({ reload: load, closeDrawer })
 .cal-toolbar .grow input, .cal-toolbar .grow select { width: 100%; }
 .cal-toolbar button.on { background: #001529; color: #fff; }
 .cal-error { margin: 0; color: #9b2335; font-size: 13px; }
+.staff-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 0 4px;
+}
+.staff-tabs button {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid #d4e0ee;
+  border-radius: 999px;
+  background: #fff;
+  color: #44566c;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.staff-tabs button.on {
+  background: #001529;
+  border-color: #001529;
+  color: #fff;
+}
+.staff-tabs button:disabled { opacity: .55; cursor: default; }
+
 .cal-scroll {
   --room-w: 72px;
+  --day-w: 128px;
   overflow: auto;
-  max-height: max(360px, calc(100vh - 210px));
-  max-height: max(360px, calc(100dvh - 210px));
+  max-height: max(360px, calc(100vh - 250px));
+  max-height: max(360px, calc(100dvh - 250px));
   border: 1px solid #e1e8f2;
   border-radius: 12px;
   background: #fff;
 }
-table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: 12px; }
-th, td {
-  border-bottom: 1px solid #e6edf5;
+.cal-board { min-width: max-content; font-size: 12px; }
+.cal-head {
+  position: sticky; top: 0; z-index: 4;
+  display: flex; background: #f7fafc; border-bottom: 1px solid #d4e0ee;
+}
+.cal-head .sticky-room,
+.cal-head .day-head {
+  flex: none;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 6px 4px;
   border-right: 1px solid #eef2f7;
-  height: 40px;
-  min-width: 120px;
-  padding: 0;
-  white-space: nowrap;
+}
+.cal-head .sticky-room {
+  width: var(--room-w); min-width: var(--room-w);
+  position: sticky; left: 0; z-index: 5;
+  background: #f7fafc; color: #5c6f86; font-size: 11px; font-weight: 600;
+}
+.day-head { width: var(--day-w); min-width: var(--day-w); }
+.day-head b { display: block; font-size: 13px; line-height: 1.1; }
+.day-head small { display: block; color: #6d7f96; font-weight: 500; line-height: 1.1; }
+.day-head small.month { min-height: 12px; color: #0a5a96; font-weight: 700; }
+.day-head.weekend { background: #eef2f8; }
+.day-head.past { background: #f3f1ea; }
+.day-head.today { background: #0a5a96; color: #fff; }
+.day-head.today small { color: #dbeafb; }
+
+.cal-body { display: flex; position: relative; }
+.time-rail {
+  position: sticky; left: 0; z-index: 3;
+  width: var(--room-w); min-width: var(--room-w);
+  background: #fff; border-right: 1px solid #d4e0ee; box-sizing: border-box;
+}
+.time-label {
+  box-sizing: border-box;
+  padding: 4px 8px;
+  border-bottom: 1px solid #eef2f7;
+  color: #44566c;
+}
+.time-label b { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.day-col {
   position: relative;
-  vertical-align: top;
+  flex: none;
+  width: var(--day-w); min-width: var(--day-w);
+  border-right: 1px solid #eef2f7;
+  background: #fff;
+  cursor: crosshair;
 }
-thead { position: sticky; top: 0; z-index: 3; }
-thead th { background: #f7fafc; text-align: center; }
-.head-days th { height: 46px; }
-.head-days th.past { background: #f3f1ea; }
-.sticky-room {
-  position: sticky; left: 0; z-index: 2;
-  width: var(--room-w); min-width: var(--room-w); max-width: var(--room-w);
-  box-sizing: border-box; padding: 4px 8px; background: #fff;
-  border-right-color: #d4e0ee; text-align: left;
+.day-col.weekend { background: #f8fafc; }
+.day-col.past { background: #faf8f4; }
+.day-col.closed { background: #fff7f7; }
+.day-col.drop-ok { background: #d8f3e2; }
+.day-col.drop-bad { background: #fde3e3; }
+.hour-line {
+  box-sizing: border-box;
+  border-bottom: 1px solid #eef2f7;
+  pointer-events: none;
 }
-thead .sticky-room { background: #f7fafc; color: #5c6f86; font-size: 11px; font-weight: 600; }
-tbody .sticky-room b { display: block; font-size: 13px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-tbody .sticky-room small { display: block; color: #6d7f96; font-size: 10px; font-weight: 500; }
-tbody tr:hover .sticky-room { background: #eaf2fb; }
-.head-days th b { display: block; font-size: 13px; line-height: 1.1; }
-.head-days th small { display: block; color: #6d7f96; font-weight: 500; line-height: 1.1; }
-.head-days th small.month { min-height: 12px; color: #0a5a96; font-weight: 700; }
-.head-days th.weekend { background: #eef2f8; }
-.head-days th.today { background: #0a5a96; color: #fff; }
-.head-days th.today small { color: #dbeafb; }
-td { cursor: pointer; }
-td.empty.weekend { background: #f4f7fb; }
-td.empty.past { background: #faf8f4; }
-td.empty:hover { background: #e9f2fc; }
-td.blocked { background: #fff1f0; }
-td.stay { height: auto; min-height: 40px; padding-bottom: 2px; }
+
 .bar {
-  position: relative;
-  margin: 3px 2px;
-  min-height: 24px;
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  padding-top: 2px;
   border: 1px solid transparent;
   border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
 }
-.bar.stack { position: relative; inset: auto; }
 .bar.booked { background: #f4f58a; border-color: #d6d74c; }
 .bar.unconfirmed { background: #b9dcff; border-color: #86bdf0; }
 .bar.done { background: #c8f0d8; border-color: #7dcea0; }
 .bar.done.past, .bar.past { background: #ead48a; border-color: #cdb150; }
 .bar.cancelled { background: #e8edf3; border-color: #c5ced8; }
-.bar.ooo { background: #ffb3b8; border-color: #ec7f88; }
-td.stay:hover .bar { box-shadow: 0 0 0 2px rgba(10, 90, 150, .28); }
+.bar.ooo {
+  background: #ffb3b8; border-color: #ec7f88;
+  z-index: 1; opacity: .92; cursor: pointer;
+}
+.bar:hover { box-shadow: 0 0 0 2px rgba(10, 90, 150, .28); z-index: 3; }
 .guest {
   min-width: 0; max-width: 100%; box-sizing: border-box;
-  padding: 0 7px; overflow: hidden; text-overflow: ellipsis;
+  padding: 0 6px; overflow: hidden; text-overflow: ellipsis;
   font-size: 11px; font-weight: 700; color: #142033;
+  white-space: nowrap;
 }
-.more { padding: 0 8px 4px; font-size: 10px; font-weight: 700; color: #0a5a96; }
 .bar[draggable="true"] { cursor: grab; }
 .bar[draggable="true"]:active { cursor: grabbing; }
-td.dragging .bar { opacity: .45; }
-td.empty.drop-ok, td.stay.drop-ok {
-  background: #d8f3e2;
-  box-shadow: inset 0 2px 0 #1f9d55, inset 0 -2px 0 #1f9d55;
-}
-td.empty.drop-bad, td.stay.drop-bad, td.blocked.drop-bad {
-  background: #fde3e3;
-  box-shadow: inset 0 2px 0 #c62828, inset 0 -2px 0 #c62828;
-}
+.bar.dragging { opacity: .4; }
 .today-line {
-  position: absolute; top: 0; bottom: -1px; width: 2px;
+  position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
   background: #0a5a96; pointer-events: none; z-index: 1;
 }
 .cal-empty, .cal-loading { padding: 28px; text-align: center; color: #6d7f96; }
