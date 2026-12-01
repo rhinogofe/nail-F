@@ -132,7 +132,7 @@ const emit = defineEmits([
     </div>
     <div v-else-if="hours.length === 0" class="state-card">
       <i class="ti ti-clock state-card-icon" aria-hidden="true"></i>
-      <p class="state-card-title">ยังไม่ตั้งเวลาเฉพาะวัน</p>
+      <p class="state-card-title">{{ generating ? 'กำลังสร้างช่วงเวลา…' : 'ยังไม่ตั้งเวลาเฉพาะวัน' }}</p>
       <p class="muted">{{ emptyHint }}</p>
     </div>
 

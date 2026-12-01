@@ -1,6 +1,26 @@
 /** Pure helpers for admin nail booking calendar timeline */
 
 export const CAL_ROW_H = 48
+export const CAL_DAY_W = 128
+export const CAL_ROOM_W = 72
+export const CAL_ROOM_W_NARROW = 64
+
+/** Day columns keep desktop width on a phone; extra days scroll sideways. */
+export function measureCalendarColumns({ viewportW, nDays, narrow }) {
+  const roomW = narrow ? CAL_ROOM_W_NARROW : CAL_ROOM_W
+  const inner = Math.max(160, Math.max(0, Number(viewportW) || 0) - roomW)
+  const days = Math.max(1, Number(nDays) || 1)
+  if (narrow) return { dayW: CAL_DAY_W, roomW }
+  const minDay = 96
+  if (days * minDay <= inner) {
+    return { dayW: Math.max(minDay, Math.floor(inner / days)), roomW }
+  }
+  const visible = Math.max(4, Math.floor(inner / CAL_DAY_W))
+  return {
+    dayW: Math.max(minDay, Math.floor(inner / Math.min(days, visible))),
+    roomW,
+  }
+}
 
 export function addDaysYmd(ymd, n) {
   const [y, m, d] = String(ymd).split('-').map(Number)
@@ -43,14 +63,24 @@ export function contiguousHours(hourSet) {
   return out
 }
 
+export const CAL_BAR_INSET_X = 4
+
+export function barInsetY(spanPx) {
+  if (spanPx >= 40) return 4
+  if (spanPx >= 22) return 3
+  return 2
+}
+
 export function styleForMinutes(startM, endM, timelineStartM, rowH = CAL_ROW_H, lane = 0, laneCount = 1) {
-  const top = ((startM - timelineStartM) / 60) * rowH
-  const height = Math.max(14, ((endM - startM) / 60) * rowH)
+  const span = Math.max(0, ((endM - startM) / 60) * rowH)
+  const insetY = barInsetY(span)
+  const top = ((startM - timelineStartM) / 60) * rowH + insetY
+  const height = Math.max(12, span - insetY * 2)
   return {
     top: `${top}px`,
     height: `${height}px`,
-    left: `calc(${(lane / laneCount) * 100}% + 2px)`,
-    width: `calc(${100 / laneCount}% - 4px)`,
+    left: `calc(${(lane / laneCount) * 100}% + ${CAL_BAR_INSET_X}px)`,
+    width: `calc(${100 / laneCount}% - ${CAL_BAR_INSET_X * 2}px)`,
   }
 }
 
@@ -80,4 +110,59 @@ export function rangesOverlap(a0, a1, b0, b1) {
 
 export function snapMinutes(raw, step = 5) {
   return Math.round(Number(raw) / step) * step
+}
+
+/** Backend day-hours rejects hour 24; 23:59 is the last valid end. */
+export const MAX_DAY_MINUTE = 23 * 60 + 59
+
+export function hourFromBlockedRange(startM, endM, clickM) {
+  const a = Number(startM)
+  const b = Number(endM)
+  const raw = Number.isFinite(Number(clickM)) ? Number(clickM) : a
+  const clamped = Math.max(a, Math.min(raw, Math.max(a, b - 1)))
+  return Math.floor(clamped / 60)
+}
+
+export function slotRangeForHour(hour, blocked = null) {
+  const h = Number(hour) || 0
+  const hourStart = h * 60
+  const hourEnd = hourStart + 60
+  const startM = blocked?.startM != null
+    ? Math.max(hourStart, Number(blocked.startM))
+    : hourStart
+  const endM = blocked?.endM != null
+    ? Math.min(hourEnd, Number(blocked.endM))
+    : hourEnd
+  if (endM <= startM) return { startM: hourStart, endM: hourEnd }
+  return { startM, endM }
+}
+
+export function dayHourPayloadFromMinutes(startM, endM) {
+  let a = Math.round(Number(startM))
+  let b = Math.round(Number(endM))
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null
+  if (a < 0) a = 0
+  if (b > MAX_DAY_MINUTE) b = MAX_DAY_MINUTE
+  if (a >= b) return null
+  return {
+    start_hour: Math.floor(a / 60),
+    start_minute: a % 60,
+    end_hour: Math.floor(b / 60),
+    end_minute: b % 60,
+  }
+}
+
+/** Overlapping ranges merge; adjacent 10:00–11:00 and 11:00–12:00 stay separate. */
+export function mergeDayHourRanges(ranges) {
+  const sorted = [...(ranges || [])]
+    .filter((r) => Number.isFinite(Number(r?.startM)) && Number.isFinite(Number(r?.endM)) && Number(r.endM) > Number(r.startM))
+    .map((r) => ({ startM: Number(r.startM), endM: Number(r.endM) }))
+    .sort((a, b) => a.startM - b.startM || a.endM - b.endM)
+  const merged = []
+  for (const r of sorted) {
+    const last = merged[merged.length - 1]
+    if (last && r.startM < last.endM) last.endM = Math.max(last.endM, r.endM)
+    else merged.push({ startM: r.startM, endM: r.endM })
+  }
+  return merged.map((r) => dayHourPayloadFromMinutes(r.startM, r.endM)).filter(Boolean)
 }

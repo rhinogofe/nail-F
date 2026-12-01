@@ -4,9 +4,15 @@ import {
   addDaysYmd,
   assignLanes,
   bookingRangeM,
+  CAL_DAY_W,
   contiguousHours,
+  dayHourPayloadFromMinutes,
+  mergeDayHourRanges,
+  measureCalendarColumns,
   formatDateKey,
+  hourFromBlockedRange,
   rangesOverlap,
+  slotRangeForHour,
   snapMinutes,
   styleForMinutes,
 } from './nailBookingCalendar.js'
@@ -65,16 +71,84 @@ describe('nailBookingCalendar helpers', () => {
     assert.equal(new Set(placed.map((p) => p.lane)).size, 2)
   })
 
-  it('styleForMinutes positions 17:30–18:30 with 48px height when ROW=48', () => {
+  it('styleForMinutes insets 17:30–18:30 so hour slots leave a visible gap', () => {
     const startM = 17 * 60 + 30
     const endM = 18 * 60 + 30
     const style = styleForMinutes(startM, endM, 10 * 60, 48)
-    assert.equal(style.top, `${((startM - 600) / 60) * 48}px`)
-    assert.equal(style.height, '48px')
+    assert.equal(style.top, `${((startM - 600) / 60) * 48 + 4}px`)
+    assert.equal(style.height, '40px')
   })
 
   it('snapMinutes rounds to 5', () => {
     assert.equal(snapMinutes(17 * 60 + 32), 17 * 60 + 30)
     assert.equal(snapMinutes(17 * 60 + 33), 17 * 60 + 35)
+  })
+
+  it('hourFromBlockedRange uses the clicked hour inside a red bar', () => {
+    assert.equal(hourFromBlockedRange(11 * 60 + 30, 20 * 60, 14 * 60 + 20), 14)
+    assert.equal(hourFromBlockedRange(11 * 60 + 30, 12 * 60, 11 * 60 + 45), 11)
+    assert.equal(hourFromBlockedRange(9 * 60, 10 * 60 + 30, 9 * 60), 9)
+  })
+
+  it('slotRangeForHour clips a long red bar to the clicked hour', () => {
+    assert.deepEqual(
+      slotRangeForHour(14, { startM: 11 * 60 + 30, endM: 20 * 60 }),
+      { startM: 14 * 60, endM: 15 * 60 }
+    )
+  })
+
+  it('slotRangeForHour keeps a 30-minute red gap', () => {
+    assert.deepEqual(
+      slotRangeForHour(11, { startM: 11 * 60 + 30, endM: 12 * 60 }),
+      { startM: 11 * 60 + 30, endM: 12 * 60 }
+    )
+  })
+
+  it('dayHourPayloadFromMinutes posts 11:30-12:00 as-is', () => {
+    assert.deepEqual(
+      dayHourPayloadFromMinutes(11 * 60 + 30, 12 * 60),
+      { start_hour: 11, start_minute: 30, end_hour: 12, end_minute: 0 }
+    )
+  })
+
+  it('dayHourPayloadFromMinutes clamps 23:00-24:00 to 23:59', () => {
+    assert.deepEqual(
+      dayHourPayloadFromMinutes(23 * 60, 24 * 60),
+      { start_hour: 23, start_minute: 0, end_hour: 23, end_minute: 59 }
+    )
+  })
+
+  it('mergeDayHourRanges keeps adjacent table slots separate', () => {
+    const windows = mergeDayHourRanges([
+      { startM: 10 * 60, endM: 11 * 60 },
+      { startM: 11 * 60, endM: 12 * 60 },
+      { startM: 20 * 60 + 30, endM: 21 * 60 },
+    ])
+    assert.equal(windows.length, 3)
+    assert.deepEqual(windows[0], { start_hour: 10, start_minute: 0, end_hour: 11, end_minute: 0 })
+    assert.deepEqual(windows[2], { start_hour: 20, start_minute: 30, end_hour: 21, end_minute: 0 })
+  })
+
+  it('phone calendar keeps desktop day width so extra days scroll sideways', () => {
+    const phone = measureCalendarColumns({ viewportW: 390, nDays: 10, narrow: true })
+    assert.equal(phone.dayW, CAL_DAY_W)
+    assert.equal(phone.roomW, 64)
+    assert.ok(64 + phone.dayW * 10 > 390)
+  })
+
+  it('desktop calendar still stretches days when they fit', () => {
+    const wide = measureCalendarColumns({ viewportW: 1400, nDays: 7, narrow: false })
+    assert.ok(wide.dayW >= 96)
+    assert.equal(wide.roomW, 72)
+  })
+
+  it('mergeDayHourRanges merges overlapping booked and open slots', () => {
+    const windows = mergeDayHourRanges([
+      { startM: 11 * 60, endM: 12 * 60 },
+      { startM: 11 * 60, endM: 13 * 60 },
+    ])
+    assert.deepEqual(windows, [
+      { start_hour: 11, start_minute: 0, end_hour: 13, end_minute: 0 },
+    ])
   })
 })

@@ -108,14 +108,24 @@ watch(isBookingSiteRoute, () => {
   background: var(--color-background);
 }
 
-.app-shell--booking-site,
-.app-shell--wide {
+.app-shell--booking-site {
   max-width: none;
   width: 100%;
   height: auto;
   min-height: 100%;
   overflow: visible;
   background: var(--bg, #fbf4f1);
+}
+
+.app-shell--wide {
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  background: var(--color-background);
 }
 
 @media (min-width: 431px) {

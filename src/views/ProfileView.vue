@@ -14,7 +14,7 @@ import { BOOKING_STATUS_CUSTOMER_LABELS, bookingStatusCustomerLabel } from '../c
 const auth = useAuthStore()
 const bookingStore = useBookingStore()
 const ui = useUiSettingsStore()
-const { showMyCoupons, loadMyCoupons, redeemCoupon, myCoupons, couponSettings, canRedeem, loadCouponSettings } = useCoupons()
+const { showMyCoupons, loadMyCoupons, redeemCoupon, myCoupons, couponSettings, couponOffers, canRedeem, loadCouponSettings } = useCoupons()
 
 const profileName = ref('')
 const profilePhone = ref('')
@@ -265,7 +265,13 @@ onMounted(async () => {
           <section class="card coupon-card">
             <h2 class="section-title">คูปอง</h2>
             <p class="coupon-hint">
-              แลกคูปองลด {{ couponSettings.discountPercent }}% ใช้ {{ couponSettings.requiredPoints.toLocaleString('th-TH') }} แต้ม · คุณมี {{ totalPoints.toLocaleString('th-TH') }} แต้ม
+              คุณมี {{ totalPoints.toLocaleString('th-TH') }} แต้ม
+              <template v-if="couponOffers.length">
+                · {{ couponOffers.map((item) => `${item.name} ลด ${item.discount_percent}% ใช้ ${Number(item.required_points).toLocaleString('th-TH')} แต้ม`).join(' · ') }}
+              </template>
+              <template v-else>
+                · แลกคูปองลด {{ couponSettings.discountPercent }}% ใช้ {{ couponSettings.requiredPoints.toLocaleString('th-TH') }} แต้ม
+              </template>
             </p>
             <div class="coupon-actions">
               <button type="button" class="btn-coupon" @click="showMyCoupons">

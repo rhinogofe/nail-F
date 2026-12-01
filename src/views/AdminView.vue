@@ -19,6 +19,7 @@ import AdminCalendarStatChips from '../components/AdminCalendarStatChips.vue'
 import AdminCalendarLocationLegend from '../components/AdminCalendarLocationLegend.vue'
 import AdminBookingDaySchedulePanel from '../components/AdminBookingDaySchedulePanel.vue'
 import AdminMembershipPanel from '../components/AdminMembershipPanel.vue'
+import AdminCouponOffersPanel from '../components/AdminCouponOffersPanel.vue'
 import AdminPrizeDrawPanel from '../components/AdminPrizeDrawPanel.vue'
 import AdminNailBookingCalendar from '../components/AdminNailBookingCalendar.vue'
 import { useAutoSaveField } from '../composables/useAutoSaveField'
@@ -202,11 +203,16 @@ const revenueMonth = ref(todayYm())
 const revenueDaySummary = ref({})
 const revenueMonthTotal = ref(0)
 const revenueMonthDepositTotal = ref(0)
+const revenueMonthDepositCount = ref(0)
 const revenueMonthDoneCount = ref(0)
+const revenueMonthMembershipTotal = ref(0)
+const revenueMonthMembershipCount = ref(0)
 const revenuePrevMonthDepositTotal = ref(0)
 const revenuePrevMonthTotal = ref(0)
+const revenuePrevMonthMembershipTotal = ref(0)
 const revenueDepositChangePct = ref(null)
 const revenueTotalChangePct = ref(null)
+const revenueMembershipChangePct = ref(null)
 const revenuePrevMonthLabel = ref('')
 const revenueDepositRate = ref(300)
 const revenueLoading = ref(false)
@@ -1522,7 +1528,12 @@ function resetAdminShopLocalState() {
   revenueDaySummary.value = {}
   revenueMonthTotal.value = 0
   revenueMonthDepositTotal.value = 0
+  revenueMonthDepositCount.value = 0
   revenueMonthDoneCount.value = 0
+  revenueMonthMembershipTotal.value = 0
+  revenueMonthMembershipCount.value = 0
+  revenuePrevMonthMembershipTotal.value = 0
+  revenueMembershipChangePct.value = null
   users.value = []
   usersTotal.value = 0
   usersHasMore.value = false
@@ -2901,12 +2912,16 @@ function revenueDayStats(iso) {
   return revenueDaySummary.value[iso] || {
     total_amount: 0,
     deposit_amount: 0,
+    deposit_count: 0,
     done_count: 0,
+    membership_amount: 0,
+    membership_count: 0,
   }
 }
 
 function revenueDayHasData(iso) {
-  return revenueDayStats(iso).done_count > 0
+  const stats = revenueDayStats(iso)
+  return stats.done_count > 0 || stats.membership_amount > 0 || stats.membership_count > 0
 }
 
 function revenueDayColor(iso) {
@@ -2946,6 +2961,14 @@ function revenueDayChipItems(iso) {
       tone: 'warning',
     },
     {
+      key: 'membership',
+      icon: 'ti-id',
+      value: stats.membership_amount,
+      text: formatDayRevenueCell(stats.membership_amount),
+      title: `เมมเบอร์ ${formatDayRevenue(stats.membership_amount)}`,
+      tone: 'primary',
+    },
+    {
       key: 'total',
       icon: 'ti-receipt',
       value: stats.total_amount,
@@ -2965,6 +2988,7 @@ function revenueDayChipItems(iso) {
 
 const revenueLegendItems = [
   { key: 'deposit', icon: 'ti-coin', title: 'มัดจำ', tone: 'warning' },
+  { key: 'membership', icon: 'ti-id', title: 'เมมเบอร์', tone: 'primary' },
   { key: 'total', icon: 'ti-receipt', title: 'ยอดบริการ', tone: 'success' },
   { key: 'done', icon: 'ti-check', title: 'คิวทำเสร็จ', tone: 'info' },
 ]
@@ -3002,6 +3026,9 @@ const revenueDepositChange = computed(() =>
 const revenueTotalChange = computed(() =>
   formatRevenueChangePct(revenueTotalChangePct.value, revenueMonthTotal.value)
 )
+const revenueMembershipChange = computed(() =>
+  formatRevenueChangePct(revenueMembershipChangePct.value, revenueMonthMembershipTotal.value)
+)
 
 async function loadRevenueSummary() {
   revenueLoading.value = true
@@ -3014,12 +3041,17 @@ async function loadRevenueSummary() {
     revenueDaySummary.value = map
     revenueDepositRate.value = Number(data?.deposit_rate) || 300
     revenueMonthDepositTotal.value = Number(data?.month_deposit_total) || 0
+    revenueMonthDepositCount.value = Number(data?.month_deposit_count) || 0
     revenueMonthTotal.value = Number(data?.month_total) || 0
     revenueMonthDoneCount.value = Number(data?.month_done_count) || 0
+    revenueMonthMembershipTotal.value = Number(data?.month_membership_total) || 0
+    revenueMonthMembershipCount.value = Number(data?.month_membership_count) || 0
     revenuePrevMonthDepositTotal.value = Number(data?.prev_month_deposit_total) || 0
     revenuePrevMonthTotal.value = Number(data?.prev_month_total) || 0
+    revenuePrevMonthMembershipTotal.value = Number(data?.prev_month_membership_total) || 0
     revenueDepositChangePct.value = data?.deposit_change_pct ?? null
     revenueTotalChangePct.value = data?.total_change_pct ?? null
+    revenueMembershipChangePct.value = data?.membership_change_pct ?? null
     if (data?.prev_month) {
       const [py, pm] = String(data.prev_month).split('-').map(Number)
       revenuePrevMonthLabel.value = `${serviceThMonths[pm - 1]} ${py + 543}`
@@ -4027,11 +4059,32 @@ function bookingNetAfterDeposit(booking) {
   return Math.max(0, totalPrice - deposit)
 }
 
+function isVisitMembershipBooking(booking) {
+  return booking?.paid_via === 'membership_visits'
+}
+
 function suggestedMarkDoneTotal(booking) {
+  if (isVisitMembershipBooking(booking)) return 0
   const totalPrice = sumBookingOptionPrices(booking)
   if (totalPrice == null) return null
   if (depositFullPaymentEnabled.value) return totalPrice
   return bookingNetAfterDeposit(booking)
+}
+
+function membershipPaySummary(booking) {
+  if (booking?.paid_via === 'membership_visits') {
+    const name = String(booking.membership_package_name || '').trim()
+    return name ? `เมมเบอร์ครั้ง · ${name}` : 'เมมเบอร์ครั้ง'
+  }
+  if (booking?.paid_via === 'membership_credits') {
+    const name = String(booking.membership_package_name || '').trim()
+    const used = Number(booking.membership_deposit_credits)
+    const usedLabel = Number.isFinite(used) && used > 0
+      ? ` · ใช้ ${used.toLocaleString('th-TH')} เครดิต`
+      : ''
+    return `${name ? `เมมเบอร์เครดิต · ${name}` : 'เมมเบอร์เครดิต'}${usedLabel}`
+  }
+  return ''
 }
 
 function buildMarkDoneSummaryHtml(booking) {
@@ -4043,11 +4096,21 @@ function buildMarkDoneSummaryHtml(booking) {
         return `${escapeHtml(opt.option_name)}${priceLabel}`
       }).join('<br>')
     : '-'
+  const membership = membershipPaySummary(booking)
+  const membershipBlock = membership
+    ? `<p style="margin:0 0 10px"><strong>เมมเบอร์</strong><br>${escapeHtml(membership)}</p>`
+    : ''
   const totalPrice = sumBookingOptionPrices(booking)
-  const deposit = Number(depositAmount.value) || 0
-  const netTotal = bookingNetAfterDeposit(booking)
+  const visitMembership = isVisitMembershipBooking(booking)
+  const deposit = visitMembership ? 0 : (Number(depositAmount.value) || 0)
+  const netTotal = visitMembership ? 0 : bookingNetAfterDeposit(booking)
   const fullPayment = depositFullPaymentEnabled.value
-  const priceBlock = fullPayment
+  const priceBlock = visitMembership
+    ? `
+      <p style="margin:0 0 6px"><strong>มัดจำ</strong> 0 บาท</p>
+      <p style="margin:0;font-size:13px;color:#9A8E89">คิวเมมเบอร์ครั้ง ไม่เก็บยอดเพิ่ม</p>
+    `
+    : fullPayment
     ? `
       <p style="margin:0 0 6px"><strong>ราคา</strong> ${totalPrice != null ? `${totalPrice.toLocaleString('th-TH')} บาท` : '-'}</p>
       <p style="margin:0;font-size:13px;color:#9A8E89">ลูกค้าชำระเต็มจำนวนตอนจองแล้ว</p>
@@ -4060,6 +4123,7 @@ function buildMarkDoneSummaryHtml(booking) {
   return `
     <div style="text-align:left;font-size:14px;line-height:1.55;margin-bottom:12px">
       <p style="margin:0 0 10px"><strong>บริการที่ทำ</strong><br>${services}</p>
+      ${membershipBlock}
       ${priceBlock}
     </div>
   `
@@ -4074,9 +4138,47 @@ async function markDone(booking) {
     ? 'กรอกแต้มที่จะให้ลูกค้า (ค่าเริ่มต้น 0)'
     : (pts > 0 ? `ลูกค้าจะได้รับ +${pts.toLocaleString('th-TH')} แต้ม` : 'ไม่มีการให้แต้ม')
   const suggestedTotal = suggestedMarkDoneTotal(item)
+  const visitMembership = isVisitMembershipBooking(item)
   let completePayload = null
 
-  if (manualPoints) {
+  if (visitMembership && !manualPoints) {
+    const result = await adminSwal.fire({
+      title: 'ทำคิวเสร็จ',
+      html: `${buildMarkDoneSummaryHtml(item)}<p style="margin:12px 0 0;font-size:13px;color:#9A8E89">${pointsHint}</p>`,
+      showCancelButton: true,
+      confirmButtonText: 'เสร็จสิ้น',
+      cancelButtonText: 'ยกเลิก',
+    })
+    if (!result.isConfirmed) return
+    completePayload = { total: 0 }
+  } else if (visitMembership && manualPoints) {
+    const result = await adminSwal.fire({
+      title: 'ทำคิวเสร็จ',
+      html: `
+        ${buildMarkDoneSummaryHtml(item)}
+        <p style="margin:12px 0 0;font-size:13px;color:#9A8E89">${pointsHint}</p>
+        <label style="display:block;margin-top:16px;text-align:left;font-size:14px;color:#3D3530">
+          แต้มที่ให้ลูกค้า
+          <input id="swal-mark-done-points" type="number" min="0" step="1" class="swal2-input" style="margin:8px 0 0;width:100%;box-sizing:border-box" value="0">
+        </label>
+      `,
+      focusConfirm: false,
+      showCancelButton: true,
+      confirmButtonText: 'เสร็จสิ้น',
+      cancelButtonText: 'ยกเลิก',
+      preConfirm: () => {
+        const pointsVal = document.getElementById('swal-mark-done-points')?.value
+        const completionPoints = Number(pointsVal)
+        if (pointsVal === '' || !Number.isInteger(completionPoints) || completionPoints < 0) {
+          adminSwal.showValidationMessage('แต้มต้องเป็นจำนวนเต็มที่ไม่ติดลบ')
+          return false
+        }
+        return { total: 0, completion_points: completionPoints }
+      },
+    })
+    if (!result.isConfirmed) return
+    completePayload = result.value
+  } else if (manualPoints) {
     const result = await adminSwal.fire({
       title: 'ทำคิวเสร็จ',
       html: `
@@ -6016,7 +6118,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
     <section v-show="activeTab === 'revenue'" class="admin-section revenue-section">
       <div class="admin-section-head">
         <h3>สรุปยอดรายเดือน</h3>
-        <p class="muted">ยอดมัดจำและยอดบริการตามวันในเดือนที่เลือก</p>
+        <p class="muted">ยอดมัดจำ ยอดขายเมมเบอร์ และยอดบริการตามวันในเดือนที่เลือก</p>
       </div>
 
       <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.length" class="admin-label-grow queue-staff-filter">
@@ -6084,8 +6186,19 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               </div>
               <strong class="revenue-summary-deposit">{{ formatBookingTotal(revenueMonthDepositTotal) }}</strong>
               <span class="muted revenue-summary-sub">
-                {{ revenueMonthDoneCount.toLocaleString('th-TH') }} คิว × คนละ
+                {{ revenueMonthDepositCount.toLocaleString('th-TH') }} คิวมัดจำ × คนละ
                 {{ revenueDepositRate.toLocaleString('th-TH') }} บาท
+              </span>
+            </div>
+            <div class="revenue-summary-slot revenue-summary-slot--membership">
+              <div class="revenue-summary-slot-head">
+                <i class="ti ti-id" aria-hidden="true"></i>
+                <span class="revenue-summary-label">เมมเบอร์รวม</span>
+              </div>
+              <strong class="revenue-summary-membership">{{ formatBookingTotal(revenueMonthMembershipTotal) }}</strong>
+              <span class="muted revenue-summary-sub">
+                {{ revenueMonthMembershipCount.toLocaleString('th-TH') }} แพ็กที่ขาย
+                <template v-if="revenueStaffId"> · ทั้งร้าน</template>
               </span>
             </div>
             <div class="revenue-summary-slot revenue-summary-slot--total">
@@ -6110,6 +6223,13 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
                   <span class="revenue-change" :class="revenueDepositChange.className">
                     <i v-if="revenueDepositChange.icon" class="ti" :class="revenueDepositChange.icon" aria-hidden="true"></i>
                     {{ revenueDepositChange.text }}
+                  </span>
+                </div>
+                <div class="revenue-compare-row">
+                  <span class="revenue-compare-metric">เมมเบอร์</span>
+                  <span class="revenue-change" :class="revenueMembershipChange.className">
+                    <i v-if="revenueMembershipChange.icon" class="ti" :class="revenueMembershipChange.icon" aria-hidden="true"></i>
+                    {{ revenueMembershipChange.text }}
                   </span>
                 </div>
                 <div class="revenue-compare-row">
@@ -6664,7 +6784,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <div v-show="activeSettingsSection === 'coupon'" id="settings-coupon" class="admin-settings-section">
       <div class="admin-section-head">
         <h3>คูปองแลกแต้ม</h3>
-        <p class="muted">ลูกค้าใช้แต้มแลกคูปองส่วนลด — ค่านี้แยกตามร้าน</p>
+        <p class="muted">สร้างได้หลายแบบ แต่ละแบบกำหนดส่วนลด แต้มที่ใช้ และวันหมดอายุนับจากวันที่ลูกค้าแลก</p>
       </div>
       <AdminSwitch
         v-model="couponManualCompletionPoints"
@@ -6678,41 +6798,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         เปิดแล้วจะถามแต้มตอนกดทำเสร็จ (ค่าเริ่มต้น 0) แทนการให้แต้มอัตโนมัติ
       </p>
       <div class="admin-form-row" style="flex-wrap:wrap">
-        <label class="admin-label-grow">
-          ส่วนลด (%)
-          <input
-            v-model.number="couponDiscountPercent"
-            type="number"
-            min="1"
-            max="100"
-            step="1"
-            class="admin-input"
-            @blur="saveCouponDiscountPercent"
-            @keydown.enter.prevent="saveCouponDiscountPercent"
-          />
-          <AdminSaveStatus
-            :status="autoSaveState('coupon:discount').status"
-            :error="autoSaveState('coupon:discount').error"
-            @retry="autoSave.retry('coupon:discount')"
-          />
-        </label>
-        <label class="admin-label-grow">
-          แต้มที่ใช้แลก
-          <input
-            v-model.number="couponRequiredPoints"
-            type="number"
-            min="1"
-            step="1"
-            class="admin-input"
-            @blur="saveCouponRequiredPoints"
-            @keydown.enter.prevent="saveCouponRequiredPoints"
-          />
-          <AdminSaveStatus
-            :status="autoSaveState('coupon:points').status"
-            :error="autoSaveState('coupon:points').error"
-            @retry="autoSave.retry('coupon:points')"
-          />
-        </label>
         <label class="admin-label-grow" :class="{ muted: couponManualCompletionPoints }">
           แต้มเมื่อทำเสร็จ (อัตโนมัติ)
           <input
@@ -6734,14 +6819,14 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       </div>
       <div class="shop-hours-preview">
         <i class="ti ti-ticket" style="font-size:16px;color:var(--color-primary)"></i>
-        ลูกค้าจะเห็น: แลกคูปองลด <strong>{{ couponDiscountPercent }}%</strong> ใช้ <strong>{{ couponRequiredPoints.toLocaleString('th-TH') }}</strong> แต้ม
         <template v-if="couponManualCompletionPoints">
-          · แต้มหลังทำเสร็จให้โดยแอดมินกรอกเอง
+          แต้มหลังทำเสร็จให้โดยแอดมินกรอกเอง
         </template>
         <template v-else>
-          · ทำเสร็จได้ <strong>+{{ couponCompletionPoints.toLocaleString('th-TH') }}</strong> แต้ม
+          ทำเสร็จได้ <strong>+{{ couponCompletionPoints.toLocaleString('th-TH') }}</strong> แต้ม
         </template>
       </div>
+      <AdminCouponOffersPanel />
       </div>
 
       <div v-show="activeSettingsSection === 'line'" id="settings-line" class="admin-settings-section">
@@ -9424,12 +9509,9 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 </template>
 
 <style scoped>
-.member-visit-name {
-  color: #1d4ed8;
-  font-weight: 700;
-}
+.member-visit-name,
 .member-credit-name {
-  color: #0f766e;
+  color: #1d4ed8;
   font-weight: 700;
 }
 .member-pay-tag {
@@ -10573,6 +10655,16 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   color: var(--color-deposit);
 }
 
+.revenue-summary-slot--membership {
+  border-color: color-mix(in srgb, var(--color-primary) 42%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 10%, var(--color-surface-muted));
+}
+
+.revenue-summary-slot--membership .revenue-summary-slot-head i,
+.revenue-summary-slot--membership .revenue-summary-label {
+  color: var(--color-primary);
+}
+
 .revenue-summary-slot--total {
   border-color: color-mix(in srgb, var(--color-revenue) 42%, var(--color-border));
   background: color-mix(in srgb, var(--color-revenue) 10%, var(--color-surface-muted));
@@ -10629,6 +10721,13 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   font-size: 20px;
   font-weight: 800;
   color: var(--color-deposit);
+  line-height: 1.2;
+}
+
+.revenue-summary-membership {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--color-primary);
   line-height: 1.2;
 }
 
@@ -10756,6 +10855,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   }
 
   .revenue-summary-deposit,
+  .revenue-summary-membership,
   .revenue-summary-total {
     font-size: 20px;
   }
@@ -10767,6 +10867,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   }
 
   .revenue-summary-slot--deposit,
+  .revenue-summary-slot--membership,
   .revenue-summary-slot--total {
     flex: 1 1 calc(50% - 4px);
     min-width: 0;
@@ -10778,6 +10879,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   }
 
   .revenue-summary-deposit,
+  .revenue-summary-membership,
   .revenue-summary-total {
     font-size: 18px;
   }

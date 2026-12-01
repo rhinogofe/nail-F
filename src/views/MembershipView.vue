@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import Swal from 'sweetalert2'
 import api from '../api/axios'
 import BottomNav from '../components/BottomNav.vue'
 import BrandMark from '../components/BrandMark.vue'
@@ -44,6 +45,19 @@ function balanceLabel(item) {
   return `เหลือ ${Number(item.visits_remaining).toLocaleString('th-TH')} ครั้ง`
 }
 
+function validDaysText(item) {
+  const days = Number(item?.valid_days)
+  if (!Number.isInteger(days) || days < 1) return ''
+  return `ใช้ได้ ${days} วันหลังได้รับ`
+}
+
+function expiresText(item) {
+  if (!item?.expires_at) return ''
+  const date = new Date(item.expires_at)
+  if (Number.isNaN(date.getTime())) return ''
+  return `หมดอายุ ${date.toLocaleDateString('th-TH', { dateStyle: 'medium' })}`
+}
+
 async function loadMembership() {
   loading.value = true
   errorMessage.value = ''
@@ -71,6 +85,24 @@ function goPay(orderId, bought = false) {
 
 async function buyPackage(item) {
   if (buyingId.value) return
+  const owned = activeMemberships.value.find((row) => (
+    row.package_id === item.id || row.package_name === item.name
+  ))
+  const confirm = await Swal.fire({
+    title: 'ยืนยันการซื้อ?',
+    text: [
+      `ซื้อ ${item.name}`,
+      `${quantityLabel(item)} · ${Number(item.price).toLocaleString('th-TH')} บาท`,
+      owned ? 'ยอดที่เหลือจะถูกรวมกับแพ็กเกจเดิม' : '',
+    ].filter(Boolean).join('\n'),
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'ไปชำระเงิน',
+    cancelButtonText: 'ยกเลิก',
+    confirmButtonColor: '#C4847A',
+    customClass: { container: 'swal-over-app-modal' },
+  })
+  if (!confirm.isConfirmed) return
   buyingId.value = item.id
   notice.value = ''
   errorMessage.value = ''
@@ -120,7 +152,7 @@ onMounted(loadMembership)
             <span>ครั้งที่เหลือ</span>
             <strong>{{ visitBalance.toLocaleString('th-TH') }}</strong>
           </article>
-          <article>
+          <article class="credits">
             <span>เครดิตที่เหลือ</span>
             <strong>{{ creditBalance.toLocaleString('th-TH') }}</strong>
           </article>
@@ -128,32 +160,33 @@ onMounted(loadMembership)
 
         <section v-if="memberships.length" class="block">
           <h2>ของฉัน</h2>
-          <article v-for="item in memberships" :key="item.id" class="card">
+          <article v-for="item in memberships" :key="item.id" class="card mine" :class="item.status">
             <div>
+              <span class="pill" :class="item.status">{{ balanceLabel(item) }}</span>
               <strong>{{ item.package_name }}</strong>
               <p class="muted">{{ kindLabel(item.kind) }} · {{ quantityLabel(item) }}</p>
+              <p v-if="expiresText(item)" class="muted">{{ expiresText(item) }}</p>
             </div>
-            <div class="card-actions">
-              <span class="pill" :class="item.status">{{ balanceLabel(item) }}</span>
-              <button v-if="item.status === 'pending'" type="button" class="btn" @click="goPay(item.id)">ชำระ</button>
-            </div>
+            <button v-if="item.status === 'pending'" type="button" class="btn primary" @click="goPay(item.id)">ชำระ</button>
           </article>
         </section>
 
         <section class="block">
           <h2>แพ็กเกจของสาขา</h2>
-          <p v-if="packages.length === 0" class="muted">สาขานี้ยังไม่มีแพ็กเกจ</p>
+          <p v-if="packages.length === 0" class="empty">สาขานี้ยังไม่มีแพ็กเกจ</p>
           <article v-for="item in packages" :key="item.id" class="card package-card">
             <div>
+              <span class="pill kind">{{ kindLabel(item.kind) }}</span>
               <strong>{{ item.name }}</strong>
-              <p class="muted">{{ kindLabel(item.kind) }} · {{ quantityLabel(item) }}</p>
+              <p class="muted">{{ quantityLabel(item) }}</p>
+              <p v-if="validDaysText(item)" class="muted">{{ validDaysText(item) }}</p>
               <p class="price">{{ Number(item.price).toLocaleString('th-TH') }} บาท</p>
             </div>
             <button type="button" class="btn primary" :disabled="buyingId === item.id" @click="buyPackage(item)">
               {{ buyingId === item.id ? 'กำลังส่ง...' : 'ซื้อ' }}
             </button>
           </article>
-          <p class="muted hint">กดซื้อแล้วไปหน้าชำระของสาขานี้ เครดิต 1 หน่วยเท่ากับ 1 บาท</p>
+          <p class="muted hint">กดซื้อแล้วยืนยันก่อนไปหน้าชำระของสาขานี้ เครดิต 1 หน่วยเท่ากับ 1 บาท ซื้อแพ็กเกจเดิมซ้ำจะรวมยอดที่เหลือเป็นใบเดียว</p>
         </section>
       </template>
     </main>
@@ -171,7 +204,7 @@ onMounted(loadMembership)
 .membership-main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5, 20px);
   padding: var(--space-4);
 }
 .balance-row {
@@ -179,22 +212,27 @@ onMounted(loadMembership)
   grid-template-columns: 1fr 1fr;
   gap: var(--space-3);
 }
-.balance-row article,
-.card {
-  background: var(--color-surface-elevated);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-3);
+.balance-row article {
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 16%, var(--color-border));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--color-primary) 16%, #fff) 0%, #fff 70%);
+  box-shadow: 0 1px 2px rgba(48, 28, 18, 0.06);
+}
+.balance-row article.credits {
+  background: linear-gradient(165deg, color-mix(in srgb, var(--color-success, #3d9a6a) 14%, #fff) 0%, #fff 70%);
 }
 .balance-row span,
 .muted {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   font-size: var(--text-caption);
 }
 .balance-row strong {
   display: block;
-  margin-top: 4px;
-  font-size: 1.4rem;
+  margin-top: 6px;
+  font-size: 1.6rem;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
 }
 .block h2 {
   margin: 0 0 var(--space-2);
@@ -206,25 +244,53 @@ onMounted(loadMembership)
   justify-content: space-between;
   gap: var(--space-3);
   margin-bottom: var(--space-2);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 2px rgba(48, 28, 18, 0.05);
+}
+.card.mine.pending {
+  border-color: color-mix(in srgb, var(--color-primary) 28%, var(--color-border));
 }
 .card p { margin: 2px 0 0; }
-.price { font-weight: 700; color: var(--color-text-primary); }
-.pill {
-  flex: 0 0 auto;
-  font-size: var(--text-caption);
+.card strong { display: block; margin-top: 6px; font-size: 16px; }
+.price {
+  margin-top: 8px;
+  font-size: 1.25rem;
   font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--color-text-primary);
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-primary) 12%, #fff);
   color: var(--color-primary-dark);
 }
-.pill.pending { color: var(--color-warning); }
+.pill.kind { background: color-mix(in srgb, var(--color-primary) 16%, #fff); }
+.pill.pending { background: color-mix(in srgb, var(--color-primary) 16%, #fff); color: var(--color-primary-dark); }
+.pill.active { background: color-mix(in srgb, var(--color-success) 16%, #fff); color: #14633a; }
+.empty {
+  margin: 0;
+  padding: 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-primary) 6%, #fff);
+}
 .hint { margin-top: var(--space-2); }
 .note {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
 }
 .note.ok { background: color-mix(in srgb, var(--color-success) 16%, white); }
 .note.warn { background: color-mix(in srgb, var(--color-error) 14%, white); }
-.card-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.package-card { align-items: flex-end; }
 .pay-panel { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3); }
 .qr { width: min(100%, 240px); border-radius: var(--radius-md); }
 .bank-btn { display: flex; flex-direction: column; align-items: flex-start; width: 100%; }

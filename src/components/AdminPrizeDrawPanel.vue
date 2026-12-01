@@ -1,12 +1,14 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import api from '../api/axios'
+import { SYMBOLS, slotPrizeName } from '../constants/symbols'
 
 const props = defineProps({
   active: { type: Boolean, default: false },
 })
 
-const KIND_LABEL = { wheel: 'วงล้อ', egg: 'ทุบไข่', lottery: 'ล็อตเตอรี่' }
+const KIND_LABEL = { wheel: 'วงล้อ', egg: 'ทุบไข่', lottery: 'ล็อตเตอรี่', slot: 'สล็อต' }
+const KIND_ICON = { wheel: 'ti-circle-dashed', egg: 'ti-egg', lottery: 'ti-ticket', slot: 'ti-dice' }
 
 const loading = ref(false)
 const saving = ref(false)
@@ -34,9 +36,19 @@ function emptyForm() {
 const drawNumbers = reactive({})
 const drawing = ref(false)
 const chanceTotal = computed(() => form.value.prizes.reduce((sum, item) => sum + (Number(item.weight) || 0), 0))
+const missChance = computed(() => Math.max(0, 100 - chanceTotal.value))
 const isLimited = computed(() => form.value.kind === 'egg')
 const isLottery = computed(() => form.value.kind === 'lottery')
+const isSlot = computed(() => form.value.kind === 'slot')
 const minPrizes = computed(() => (isLimited.value || isLottery.value ? 1 : 2))
+const liveKind = computed(() => KIND_LABEL[game.value?.kind] || game.value?.kind || '')
+
+function stockPct(item) {
+  const total = Number(item.quantity) || 0
+  const left = Number(item.quantity_remaining) || 0
+  if (total <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round((left / total) * 100)))
+}
 
 function addPrize() {
   if (form.value.prizes.length >= 8) return
@@ -55,6 +67,19 @@ function addPrize() {
 function removePrize(index) {
   if (form.value.prizes.length <= minPrizes.value) return
   form.value.prizes.splice(index, 1)
+}
+
+function slotPrizesFromDefaults() {
+  return SYMBOLS.map((item) => ({
+    name: slotPrizeName(item),
+    weight: 1,
+    points_reward: item.multiplier,
+  }))
+}
+
+function setKind(kind) {
+  form.value.kind = kind
+  if (kind === 'slot') form.value.prizes = slotPrizesFromDefaults()
 }
 
 async function loadCurrent() {
@@ -102,13 +127,24 @@ async function drawGame(prize, fromCustomers) {
 
 async function startGame() {
   if (saving.value) return
-  if (!isLottery.value && isLimited.value && chanceTotal.value > 100) {
+  if (!isSlot.value && !isLottery.value && isLimited.value && chanceTotal.value > 100) {
     errorMessage.value = `โอกาสออกรวมกันต้องไม่เกิน 100% ตอนนี้ได้ ${chanceTotal.value}%`
     return
   }
-  if (!isLottery.value && !isLimited.value && chanceTotal.value !== 100) {
+  if (!isSlot.value && !isLottery.value && !isLimited.value && chanceTotal.value !== 100) {
     errorMessage.value = `โอกาสออกรวมกันต้องได้ 100% ตอนนี้ได้ ${chanceTotal.value}%`
     return
+  }
+  if (isSlot.value) {
+    const next = slotPrizesFromDefaults().map((item, index) => ({
+      ...item,
+      points_reward: Math.round(Number(form.value.prizes[index]?.points_reward)),
+    }))
+    if (next.some((item) => !Number.isInteger(item.points_reward) || item.points_reward < 1)) {
+      errorMessage.value = 'ใส่ตัวคูณอย่างน้อย 1 ทุกสัญลักษณ์'
+      return
+    }
+    form.value.prizes = next
   }
   if (isLottery.value) {
     const next = form.value.prizes.map((item, index) => ({
@@ -171,6 +207,10 @@ function formatWhen(iso) {
 }
 
 watch(() => form.value.kind, (kind) => {
+  if (kind === 'slot') {
+    form.value.prizes = slotPrizesFromDefaults()
+    return
+  }
   if (kind === 'lottery') {
     if (!form.value.prizes.length) {
       form.value.prizes = [{ name: 'รางวัลที่ 1', weight: 1, points_reward: '' }]
@@ -195,127 +235,347 @@ onMounted(() => {
 
 <template>
   <div class="prize-admin">
-    <div class="admin-section-head">
-      <h3>สุ่มรางวัล</h3>
-      <p class="muted">เปิดได้ครั้งละ 1 แบบ ต้องกำหนดเวลาสิ้นสุด หรือกดยกเลิกก่อนเลือกรูปแบบใหม่</p>
+    <div class="member-head">
+      <div>
+        <h3>สุ่มรางวัล</h3>
+        <p class="muted">เปิดได้ครั้งละ 1 แบบ ต้องกำหนดเวลาสิ้นสุด หรือกดยกเลิกก่อนเลือกรูปแบบใหม่</p>
+      </div>
     </div>
     <p v-if="errorMessage" class="note warn">{{ errorMessage }}</p>
     <p v-if="notice" class="note ok">{{ notice }}</p>
-    <p v-if="loading" class="muted">กำลังโหลด...</p>
+    <p v-if="loading" class="load-line">กำลังโหลด...</p>
 
-    <section v-else-if="game?.status === 'active'" class="card">
-      <h4>{{ KIND_LABEL[game.kind] || game.kind }} กำลังเปิด</h4>
-      <p class="muted">ใช้ {{ game.play_cost }} แต้มต่อการเล่น · สิ้นสุด {{ formatWhen(game.ends_at) }}</p>
-      <ul>
+    <section v-else-if="game?.status === 'active'" class="live-game">
+      <header class="live-head">
+        <span class="chip on">กำลังเปิด</span>
+        <span class="chip kind">
+          <i class="ti" :class="KIND_ICON[game.kind]" aria-hidden="true"></i>
+          {{ liveKind }}
+        </span>
+      </header>
+      <p class="live-cost">
+        {{ game.kind === 'slot' ? 'เหรียญในเกม เริ่ม 1,000' : `${Number(game.play_cost).toLocaleString('th-TH')} แต้มต่อการเล่น` }}
+      </p>
+      <p class="muted">สิ้นสุด {{ formatWhen(game.ends_at) }}</p>
+      <p v-if="game.kind === 'slot'" class="muted">แทง 10 / 50 / 100 · ออกซ้ำ 3 ช่องคูณตามตาราง · ไม่หักแต้มร้าน</p>
+
+      <ul class="prize-cards">
         <li v-for="item in prizes" :key="item.id">
-          <template v-if="game.kind === 'lottery'">{{ item.name }} · ได้ {{ item.points_reward }} แต้ม</template>
+          <div class="prize-top">
+            <strong>{{ item.name }}</strong>
+            <span v-if="Number(item.points_reward) > 0" class="chip">
+              {{ game.kind === 'slot' ? `x${item.points_reward}` : `${item.points_reward} แต้ม` }}
+            </span>
+          </div>
+          <p v-if="game.kind === 'lottery'" class="muted">
+            {{ item.winning_number ? `เลขที่ออก ${item.winning_number}` : 'ยังไม่ออกเลข' }}
+          </p>
+          <p v-else-if="game.kind === 'slot'" class="muted">ออกซ้ำ 3 ช่อง</p>
           <template v-else>
-            {{ item.name }} · โอกาส {{ item.weight }}%
-            <template v-if="game.kind !== 'wheel'"> · เหลือ {{ item.quantity_remaining }} จาก {{ item.quantity }}</template>
-            <template v-if="Number(item.points_reward) > 0"> · ได้ {{ item.points_reward }} แต้ม</template>
+            <p class="muted">โอกาส {{ item.weight }}%</p>
+            <p v-if="game.kind === 'egg'" class="muted">เหลือ {{ item.quantity_remaining }} จาก {{ item.quantity }}</p>
+            <div v-if="game.kind === 'egg'" class="stock-bar" aria-hidden="true">
+              <i :style="{ width: `${stockPct(item)}%` }" />
+            </div>
           </template>
         </li>
       </ul>
+
       <div v-if="game.kind === 'lottery'" class="draw-list">
-        <div v-for="item in prizes" :key="item.id" class="draw-box">
-          <p v-if="item.winning_number" class="muted">{{ item.name }} · {{ item.points_reward }} แต้ม · เลขที่ออก {{ item.winning_number }}</p>
+        <article v-for="item in prizes" :key="item.id" class="draw-box">
+          <h4>{{ item.name }}</h4>
+          <p class="muted">{{ item.points_reward }} แต้ม</p>
+          <p v-if="item.winning_number" class="drawn-num">เลขที่ออก {{ item.winning_number }}</p>
           <template v-else>
-            <p class="muted">{{ item.name }} · {{ item.points_reward }} แต้ม · เลขที่ถูกมากรอกทีหลังได้</p>
-            <button type="button" class="btn primary" :disabled="drawing || !plays.length" @click="drawGame(item, true)">สุ่มจากเลขที่ลูกค้ามี</button>
+            <button type="button" class="btn primary" :disabled="drawing || !plays.length" @click="drawGame(item, true)">
+              สุ่มจากเลขที่ลูกค้ามี
+            </button>
             <label>
               หรือกรอกเลข 6 หลัก
               <input v-model="drawNumbers[item.id]" class="admin-input" maxlength="6" inputmode="numeric" placeholder="000000" />
             </label>
             <button type="button" class="btn" :disabled="drawing" @click="drawGame(item, false)">ออกเลขรางวัลนี้</button>
           </template>
-        </div>
+        </article>
       </div>
-      <button type="button" class="btn" :disabled="saving" @click="cancelGame">ยกเลิกเกมนี้</button>
-      <h4>{{ game.kind === 'lottery' ? 'ใบลอตเตอรี่' : 'ผู้ที่เล่นล่าสุด' }}</h4>
-      <p v-if="!plays.length" class="muted">ยังไม่มีคนเล่น</p>
-      <ul>
-        <li v-for="(play, index) in plays" :key="index">
-          <template v-if="game.kind === 'lottery'">
-            {{ play.user_name }} · {{ play.ticket_number }}
-            <template v-if="play.lottery_result === 'won'"> · ถูกรางวัล {{ play.prize_name }}</template>
-            <template v-else-if="game.drawn_at"> · ไม่ถูก</template>
-          </template>
-          <template v-else>{{ play.user_name }} ได้ {{ play.prize_name }}</template>
-        </li>
-      </ul>
+
+      <div class="actions">
+        <button type="button" class="btn danger-quiet" :disabled="saving" @click="cancelGame">ยกเลิกเกมนี้</button>
+      </div>
+
+      <section v-if="game.kind !== 'slot'" class="block">
+        <div class="block-head">
+          <h4>{{ game.kind === 'lottery' ? 'ใบลอตเตอรี่' : 'ผู้ที่เล่นล่าสุด' }}</h4>
+          <span v-if="plays.length" class="count">{{ plays.length }}</span>
+        </div>
+        <p v-if="!plays.length" class="empty">ยังไม่มีคนเล่น</p>
+        <ul v-else class="play-list">
+          <li v-for="(play, index) in plays" :key="index">
+            <strong>{{ play.user_name }}</strong>
+            <span v-if="game.kind === 'lottery'">
+              {{ play.ticket_number }}
+              <template v-if="play.lottery_result === 'won'"> · ถูกรางวัล {{ play.prize_name }}</template>
+              <template v-else-if="game.drawn_at"> · ไม่ถูก</template>
+            </span>
+            <span v-else>ได้ {{ play.prize_name }}</span>
+          </li>
+        </ul>
+      </section>
     </section>
 
-    <form v-else class="card" @submit.prevent="startGame">
-      <p v-if="game" class="muted">เกมก่อนหน้า{{ game.status === 'cancelled' ? 'ถูกยกเลิก' : 'สิ้นสุดแล้ว' }} เลือกรูปแบบใหม่ได้</p>
-      <label>
-        รูปแบบ
-        <select v-model="form.kind" class="admin-input">
-          <option value="wheel">วงล้อ</option>
-          <option value="egg">ทุบไข่</option>
-          <option value="lottery">ล็อตเตอรี่</option>
-        </select>
-      </label>
-      <label>
-        แต้มต่อการเล่น
-        <input v-model.number="form.play_cost" class="admin-input" type="number" min="1" step="1" required />
-      </label>
-      <label>
-        สิ้นสุดเมื่อ
-        <input v-model="form.ends_at" class="admin-input" type="datetime-local" required />
-      </label>
-      <div v-for="(item, index) in form.prizes" :key="index" class="prize-row">
+    <form v-else class="create-form" @submit.prevent="startGame">
+      <p v-if="game" class="empty">เกมก่อนหน้า{{ game.status === 'cancelled' ? 'ถูกยกเลิก' : 'สิ้นสุดแล้ว' }} เลือกรูปแบบใหม่ได้</p>
+      <div class="kind-picks" role="radiogroup" aria-label="รูปแบบ">
+        <button
+          v-for="kind in ['wheel', 'egg', 'lottery', 'slot']"
+          :key="kind"
+          type="button"
+          class="kind-pick"
+          :class="{ on: form.kind === kind }"
+          @click="setKind(kind)"
+        >
+          <i class="ti" :class="KIND_ICON[kind]" aria-hidden="true"></i>
+          {{ KIND_LABEL[kind] }}
+        </button>
+      </div>
+      <div class="form-grid">
+        <label v-if="!isSlot">
+          แต้มต่อการเล่น
+          <input v-model.number="form.play_cost" class="admin-input" type="number" min="1" step="1" required />
+        </label>
+        <label>
+          สิ้นสุดเมื่อ
+          <input v-model="form.ends_at" class="admin-input" type="datetime-local" required />
+        </label>
+      </div>
+      <p v-if="isSlot" class="muted">สล็อตใช้เหรียญในเกม เริ่มที่ 1,000 แทงได้ 10 / 50 / 100 ไม่หักแต้มร้าน ตั้งตัวคูณเมื่อออกซ้ำ 3 ช่องได้ด้านล่าง</p>
+      <template v-if="isSlot">
+        <div v-for="(item, index) in form.prizes" :key="item.name" class="prize-edit">
+          <div class="prize-edit-head">
+            <strong>{{ item.name }}</strong>
+          </div>
+          <label>
+            คูณเมื่อออก 3 ช่อง
+            <input v-model.number="item.points_reward" class="admin-input" type="number" min="1" max="9999" step="1" required />
+          </label>
+        </div>
+      </template>
+      <template v-else>
+      <div v-for="(item, index) in form.prizes" :key="index" class="prize-edit">
+        <div class="prize-edit-head">
+          <strong>รางวัลที่ {{ index + 1 }}</strong>
+          <button type="button" class="btn" :disabled="form.prizes.length <= minPrizes" @click="removePrize(index)">ลบ</button>
+        </div>
         <label>
           ชื่อรางวัล
           <input v-model="item.name" class="admin-input" maxlength="40" required />
         </label>
-        <label v-if="!isLottery">
-          โอกาสออก (%)
-          <input v-model.number="item.weight" class="admin-input" type="number" min="1" max="100" step="1" required />
-        </label>
-        <label v-if="isLimited">
-          จำนวนรางวัล
-          <input v-model.number="item.quantity" class="admin-input" type="number" min="1" step="1" required />
-        </label>
-        <label>
-          {{ isLottery ? 'แต้มรางวัล' : 'แต้มที่ลูกค้าได้' }}
-          <input v-model.number="item.points_reward" class="admin-input" type="number" :min="isLottery ? 1 : 0" step="1" :required="isLottery" />
-        </label>
-        <button type="button" class="btn" :disabled="form.prizes.length <= minPrizes" @click="removePrize(index)">ลบ</button>
+        <div class="form-grid">
+          <label v-if="!isLottery">
+            โอกาสออก (%)
+            <input v-model.number="item.weight" class="admin-input" type="number" min="1" max="100" step="1" required />
+          </label>
+          <label v-if="isLimited">
+            จำนวนรางวัล
+            <input v-model.number="item.quantity" class="admin-input" type="number" min="1" step="1" required />
+          </label>
+          <label>
+            {{ isLottery ? 'แต้มรางวัล' : 'แต้มที่ลูกค้าได้' }}
+            <input v-model.number="item.points_reward" class="admin-input" type="number" :min="isLottery ? 1 : 0" step="1" :required="isLottery" />
+          </label>
+        </div>
       </div>
+      </template>
       <div class="actions">
-        <button type="button" class="btn" :disabled="form.prizes.length >= 8" @click="addPrize">เพิ่มรางวัล</button>
+        <button v-if="!isSlot" type="button" class="btn" :disabled="form.prizes.length >= 8" @click="addPrize">เพิ่มรางวัล</button>
         <button type="submit" class="btn primary" :disabled="saving">เปิดเกม</button>
       </div>
-      <p v-if="isLottery" class="muted">เพิ่มได้หลายรางวัล เช่น รางวัลที่ 1 ได้ 100 แต้ม รางวัลที่ 2 ได้ 50 แต้ม เลขที่ถูกของแต่ละรางวัลมากรอกทีหลัง ลูกค้าเห็นแต้มตอนซื้อ</p>
-      <p v-else-if="isLimited" class="muted" :class="{ 'chance-warn': chanceTotal > 100 }">
-        รวมโอกาสออก {{ chanceTotal }}% ที่เหลือ {{ Math.max(0, 100 - chanceTotal) }}% คือไม่ได้รางวัล
-        แต่ละครั้งมีโอกาสตามเปอร์เซ็นต์นี้จนกว่าจำนวนรางวัลของชิ้นนั้นจะหมด
-      </p>
-      <p v-else class="muted" :class="{ 'chance-warn': chanceTotal !== 100 }">รวมโอกาสออก {{ chanceTotal }}% ต้องได้ 100%</p>
-      <p v-if="!isLottery" class="muted">แต้มที่ได้เป็น 0 แปลว่าเป็นของรางวัลที่สาขาจัดให้เอง</p>
+      <p v-if="isSlot" class="muted">ออกซ้ำ 2 ช่องยังคืนเงินแทง (x1) เสมอ</p>
+      <p v-else-if="isLottery" class="muted">เพิ่มได้หลายรางวัล เช่น รางวัลที่ 1 ได้ 100 แต้ม รางวัลที่ 2 ได้ 50 แต้ม เลขที่ถูกของแต่ละรางวัลมากรอกทีหลัง ลูกค้าเห็นแต้มตอนซื้อ</p>
+      <div v-else-if="isLimited" class="chance-box" :class="{ warn: chanceTotal > 100 }">
+        <p>รวมโอกาสออก {{ chanceTotal }}% · ที่เหลือ {{ missChance }}% คือไม่ได้รางวัล</p>
+        <div class="stock-bar" aria-hidden="true">
+          <i :style="{ width: `${Math.min(100, chanceTotal)}%` }" />
+        </div>
+        <p class="muted">แต่ละครั้งมีโอกาสตามเปอร์เซ็นต์นี้จนกว่าจำนวนรางวัลของชิ้นนั้นจะหมด</p>
+      </div>
+      <div v-else class="chance-box" :class="{ warn: chanceTotal !== 100 }">
+        <p>รวมโอกาสออก {{ chanceTotal }}% ต้องได้ 100%</p>
+        <div class="stock-bar" aria-hidden="true">
+          <i :style="{ width: `${Math.min(100, chanceTotal)}%` }" />
+        </div>
+      </div>
+      <p v-if="!isLottery && !isSlot" class="muted">แต้มที่ได้เป็น 0 แปลว่าเป็นของรางวัลที่สาขาจัดให้เอง</p>
     </form>
   </div>
 </template>
 
 <style scoped>
-.prize-admin { display: flex; flex-direction: column; gap: 12px; }
-.card, .note {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: 12px;
-  background: var(--color-surface-elevated);
+.prize-admin { display: flex; flex-direction: column; gap: 20px; }
+.member-head h3 { margin: 0; }
+.muted { margin: 2px 0 0; color: var(--color-text-secondary); font-size: 13px; }
+.load-line, .empty {
+  margin: 0;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-primary) 6%, #fff);
+  color: var(--color-text-secondary);
+  font-size: 13px;
 }
-.card { display: flex; flex-direction: column; gap: 10px; }
-.card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.prize-row, .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.prize-row label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 120px; font-size: 13px; }
-.prize-row .btn { align-self: end; }
-.draw-list, .draw-box { display: flex; flex-direction: column; gap: 8px; }
-.muted { margin: 0; color: var(--color-text-muted); font-size: 13px; }
-.chance-warn { color: var(--color-error); font-weight: 700; }
-.note { margin: 0; }
+.note {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
 .note.ok { background: color-mix(in srgb, var(--color-success) 16%, white); }
 .note.warn { background: color-mix(in srgb, var(--color-error) 14%, white); }
-ul { margin: 0; padding-left: 18px; }
-h4 { margin: 0; }
+.live-game, .create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 16%, var(--color-border));
+  background: linear-gradient(165deg, color-mix(in srgb, var(--color-primary) 10%, #fff) 0%, #fff 38%);
+}
+.live-head { display: flex; gap: 8px; flex-wrap: wrap; }
+.live-cost {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--color-primary) 12%, #fff);
+  color: var(--color-primary-dark);
+}
+.chip.on { background: color-mix(in srgb, var(--color-success) 16%, #fff); color: #14633a; }
+.chip.kind { background: color-mix(in srgb, var(--color-primary) 18%, #fff); }
+.prize-cards, .play-list, .draw-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.prize-cards {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+.prize-cards li, .draw-box, .prize-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+}
+.prize-top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.prize-top strong, .draw-box h4, .prize-edit-head strong { margin: 0; font-size: 15px; }
+.draw-box h4 { font-size: 16px; }
+.drawn-num {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-variant-numeric: tabular-nums;
+}
+.stock-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: #f1ece8;
+  overflow: hidden;
+}
+.stock-bar i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+}
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.actions .btn, .draw-box .btn {
+  min-height: 40px;
+}
+.btn.danger-quiet { color: #9a4458; }
+.block { display: flex; flex-direction: column; gap: 10px; }
+.block-head { display: flex; align-items: baseline; gap: 8px; }
+.block-head h4 { margin: 0; font-size: 15px; font-weight: 700; }
+.count {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+.play-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+}
+.play-list strong { font-size: 14px; }
+.play-list span { color: var(--color-text-secondary); font-size: 13px; text-align: right; }
+.kind-picks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+@media (min-width: 640px) {
+  .kind-picks { grid-template-columns: repeat(4, 1fr); }
+}
+.kind-pick {
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.kind-pick i { font-size: 18px; }
+.kind-pick.on {
+  border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 12%, #fff);
+  color: var(--color-primary-dark);
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.create-form label, .draw-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.prize-edit-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chance-box {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-primary) 8%, #fff);
+}
+.chance-box p { margin: 0; font-size: 13px; }
+.chance-box.warn { background: color-mix(in srgb, var(--color-error) 12%, white); color: var(--color-error); }
 </style>

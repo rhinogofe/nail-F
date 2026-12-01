@@ -25,11 +25,16 @@ import {
 import {
   CAL_ROW_H,
   addDaysYmd,
+  measureCalendarColumns,
   assignLanes as assignLanesUtil,
   bookingRangeM as bookingRangeMUtil,
   contiguousHours,
+  dayHourPayloadFromMinutes,
   formatDateKey,
+  mergeDayHourRanges,
+  hourFromBlockedRange,
   rangesOverlap,
+  slotRangeForHour,
   snapMinutes,
   styleForMinutes as styleForMinutesUtil,
 } from '../utils/nailBookingCalendar'
@@ -251,25 +256,18 @@ function measureBoard() {
   const headH = el.querySelector('.cal-head')?.offsetHeight || 44
   const availH = Math.max(180, el.clientHeight - headH)
   const nHours = Math.max(1, hours.value.length)
-  // บีบความสูงแถวให้ชั่วโมงทั้งหมดอยู่ในจอ — เลื่อนลงน้อยลง
-  rowH.value = Math.max(26, Math.min(52, Math.floor(availH / nHours)))
-
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720
-  roomW.value = narrow ? 48 : 72
-  const availW = Math.max(160, el.clientWidth - roomW.value)
-  const nDays = Math.max(1, dates.value.length)
-  const minDay = narrow ? 58 : 96
-  const idealDay = narrow ? 76 : 128
-  if (nDays * minDay <= availW) {
-    // พอดีจอแนวนอน — ไม่ต้องเลื่อนซ้ายขวา
-    dayW.value = Math.max(minDay, Math.floor(availW / nDays))
-  } else {
-    // โชว์ประมาณ 3–5 วันต่อจอ แล้วค่อยปัดดูวันถัดไป
-    const visible = narrow
-      ? Math.min(nDays, Math.max(3, Math.floor(availW / minDay)))
-      : Math.max(4, Math.floor(availW / idealDay))
-    dayW.value = Math.max(minDay, Math.floor(availW / Math.min(nDays, visible)))
-  }
+  // มือถือใช้ความสูงแถวเท่าคอม เลื่อนลงได้ — อย่าบีบช่องให้เตี้ย
+  rowH.value = narrow
+    ? CAL_ROW_H
+    : Math.max(26, Math.min(52, Math.floor(availH / nHours)))
+  const cols = measureCalendarColumns({
+    viewportW: el.clientWidth,
+    nDays: dates.value.length,
+    narrow,
+  })
+  roomW.value = cols.roomW
+  dayW.value = cols.dayW
 }
 
 async function scheduleMeasure() {
@@ -620,6 +618,7 @@ const dayTimelines = computed(() => {
       weekend: weekendDays.value.has(day),
       past: day < today.value,
       closed: Boolean(closedDays.value[day]),
+      occupancy: dayItems.length,
       bars: assignLanes(dayItems),
       blocks: blockedRangesForDay(day),
       opens: openSlotBarsForDay(day, excludeId),
@@ -774,7 +773,39 @@ function bookingsInHour(day, hour) {
   })
 }
 
-function openEmptyPanel(day, hour) {
+function hourFromBlockedBar(blk, event) {
+  const col = event?.currentTarget?.closest?.('.day-col')
+  const mins = col ? minutesFromDayCol(col, event.clientY) : blk.startM
+  return hourFromBlockedRange(blk.startM, blk.endM, mins)
+}
+
+function blockedMetaForHour(day, hour, fromBlock = null) {
+  if (fromBlock) {
+    return {
+      full: fromBlock.reason === 'closed-day',
+      block: fromBlock.block || null,
+      reason: fromBlock.reason,
+      startM: fromBlock.startM,
+      endM: fromBlock.endM,
+    }
+  }
+  return isHourBlocked(day, hour)
+}
+
+function slotRangeForPanel(panel) {
+  return slotRangeForHour(panel?.hour, panel?.blocked)
+}
+
+function dayPanelRangeLabel(panel) {
+  const { startM, endM } = slotRangeForPanel(panel)
+  return `${formatHmFromMinutes(startM)}–${formatHmFromMinutes(endM)}`
+}
+
+function openBlockedBar(day, blk, event) {
+  openEmptyPanel(day, hourFromBlockedBar(blk, event), blk)
+}
+
+function openEmptyPanel(day, hour, fromBlock = null) {
   detail.value = null
   hoursEditorDay.value = ''
   closeDayHourForm()
@@ -782,7 +813,7 @@ function openEmptyPanel(day, hour) {
     day,
     hour,
     closedDay: Boolean(closedDays.value[day]),
-    blocked: isHourBlocked(day, hour),
+    blocked: blockedMetaForHour(day, hour, fromBlock),
     past: day < today.value,
     bookings: bookingsInHour(day, hour),
   }
@@ -1091,6 +1122,56 @@ async function unblockHour() {
   }
 }
 
+async function openOutsideHoursSlot() {
+  if (!dayPanel.value || saving.value) return
+  if (dayPanel.value.blocked?.reason !== 'outside-hours') return
+  const { day } = dayPanel.value
+  const { startM, endM } = slotRangeForPanel(dayPanel.value)
+  const payload = dayHourPayloadFromMinutes(startM, endM)
+  if (!payload) {
+    await swal.fire({
+      icon: 'error',
+      title: 'เปิดเวลาไม่สำเร็จ',
+      text: 'ช่วงเวลานี้เปิดให้จองไม่ได้',
+    })
+    return
+  }
+  const ok = await swal.fire({
+    title: 'เปิดให้จองช่วงนี้?',
+    text: `${day} เวลา ${formatHmFromMinutes(startM)}–${formatHmFromMinutes(endM)} จะถูกเพิ่มเป็นเวลาจองของวันนี้`,
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'เปิดให้จอง',
+    cancelButtonText: 'ยกเลิก',
+  })
+  if (!ok.isConfirmed) return
+  saving.value = true
+  try {
+    await api.post('/api/admin/day-hours', {
+      schedule_date: day,
+      ...payload,
+      ...dayHoursRequestParams(),
+    })
+    await load()
+    refreshDayPanel()
+    emit('changed')
+  } catch (err) {
+    await swal.fire({
+      icon: 'error',
+      title: 'เปิดเวลาไม่สำเร็จ',
+      text: err?.response?.data?.error || 'บันทึกไม่สำเร็จ',
+    })
+  } finally {
+    saving.value = false
+  }
+}
+
+function openClosedSlot() {
+  const blocked = dayPanel.value?.blocked
+  if (blocked?.block) return unblockHour()
+  if (blocked?.reason === 'outside-hours') return openOutsideHoursSlot()
+}
+
 async function toggleDayClosure(dayArg) {
   const day = typeof dayArg === 'string' ? dayArg : dayPanel.value?.day
   if (!day || saving.value) return
@@ -1184,6 +1265,7 @@ const editorDayClosed = computed(() => editorShopClosed.value || editorStaffClos
 const canToggleEditorClosure = computed(() => !staffFilter.value || !editorShopClosed.value)
 
 const editorEmptyHint = computed(() => {
+  if (dayHourGenerating.value && !editorHours.value.length) return 'กำลังดึงเวลาจากตาราง…'
   if (editorShopClosed.value) return 'วันนี้ทั้งร้านไม่รับคิว'
   if (editorStaffClosed.value) return 'ช่างคนนี้ไม่รับคิววันนี้'
   if (!staffFilter.value) return 'วันนี้ใช้เวลาเปิด-ปิดปกติ กดเพิ่มช่วงเวลาเพื่อตั้งเวลาเฉพาะวันนี้'
@@ -1283,14 +1365,53 @@ function closeDayHourForm() {
   dayHourEditOriginalEndM.value = null
 }
 
-function openDayHoursEditor(day) {
-  if (!day || saving.value || dayHourSaving.value) return
+function calendarDayHourWindows(day) {
+  const ranges = []
+  for (const slot of availableOpenSlotsForDay(day)) {
+    ranges.push({ startM: slotStartMinutes(slot), endM: slotEndMinutes(slot) })
+  }
+  for (const item of visibleBookings.value) {
+    if (formatDateKey(item.booking_date) !== day) continue
+    if (item.status === 'cancelled') continue
+    ranges.push(bookingRangeM(item))
+  }
+  return mergeDayHourRanges(ranges)
+}
+
+async function seedDayHoursFromCalendarIfNeeded(day) {
+  if (!day || closedDays.value[day]) return
+  if ((dayHoursByDate.value.get(day) || []).length) return
+  const windows = calendarDayHourWindows(day)
+  if (!windows.length) return
+  dayHourGenerating.value = true
+  dayHourError.value = ''
+  try {
+    const { data } = await api.post('/api/admin/day-hours/generate-full-day', {
+      schedule_date: day,
+      replace: false,
+      windows,
+      ...dayHoursRequestParams(),
+    })
+    dayHourNotice.value = `ดึงเวลาจากตาราง ${data.count} ช่วง ลบหรือแก้ไขได้`
+    closeDayHourForm()
+    await reloadAfterDayHourChange()
+  } catch (err) {
+    if (err?.response?.status === 409) return
+    dayHourError.value = err?.response?.data?.error || 'สร้างช่วงเวลาจากตารางไม่สำเร็จ'
+  } finally {
+    dayHourGenerating.value = false
+  }
+}
+
+async function openDayHoursEditor(day) {
+  if (!day || saving.value || dayHourSaving.value || dayHourGenerating.value) return
   detail.value = null
   dayPanel.value = null
   hoursEditorDay.value = day
   dayHourError.value = ''
   dayHourNotice.value = ''
   closeDayHourForm()
+  await seedDayHoursFromCalendarIfNeeded(day)
 }
 
 function openDayHourForm() {
@@ -1330,11 +1451,16 @@ async function reloadAfterDayHourChange() {
 
 async function generateFullDayHours() {
   if (!hoursEditorDay.value || dayHourGenerating.value) return
+  const windows = calendarDayHourWindows(hoursEditorDay.value)
+  if (!windows.length) {
+    dayHourError.value = 'ไม่มีช่วงเวลาในตารางวันนี้'
+    return
+  }
   let replace = false
   if (editorHours.value.length) {
     const ok = await swal.fire({
       title: 'แทนที่ช่วงเวลาทั้งวัน?',
-      text: 'จะลบช่วงเวลาเดิมแล้วสร้างใหม่ตามเวลาเปิด-ปิดปกติและความยาวคิว',
+      text: 'จะลบช่วงเวลาเดิมแล้วสร้างใหม่ตามเวลาที่แสดงในตาราง',
       icon: 'warning',
       showCancelButton: true,
       confirmButtonText: 'สร้างใหม่',
@@ -1350,9 +1476,10 @@ async function generateFullDayHours() {
     const { data } = await api.post('/api/admin/day-hours/generate-full-day', {
       schedule_date: hoursEditorDay.value,
       replace,
+      windows,
       ...dayHoursRequestParams(),
     })
-    dayHourNotice.value = `สร้างช่วงเวลาทั้งวัน ${data.count} รายการแล้ว`
+    dayHourNotice.value = `ดึงเวลาจากตาราง ${data.count} ช่วง ลบหรือแก้ไขได้`
     closeDayHourForm()
     await reloadAfterDayHourChange()
   } catch (err) {
@@ -1612,29 +1739,29 @@ defineExpose({ reload: load, closeDrawer })
         <div class="cal-head">
           <div class="sticky-room head-label">เวลา</div>
           <div
-            v-for="(day, index) in dates"
-            :key="`h-${day}`"
+            v-for="(col, index) in dayTimelines"
+            :key="`h-${col.day}`"
             class="day-head"
-            :class="{ weekend: weekendDays.has(day), today: day === today, past: day < today }"
+            :class="{ weekend: col.weekend, today: col.day === today, past: col.past }"
           >
-            <small class="month">{{ monthLabel(day, index) }}</small>
-            <b>{{ day.slice(8) }}</b>
-            <small>{{ weekday(day) }}</small>
+            <small class="month">{{ monthLabel(col.day, index) }}</small>
+            <span class="dow">{{ weekday(col.day) }}</span>
+            <b>{{ col.day.slice(8) }}</b>
+            <small class="occ" :title="`คิววันนี้ ${col.occupancy}`">{{ col.occupancy }}</small>
             <button
               type="button"
               class="day-hours-btn"
               :class="{
-                on: (dayHoursByDate.get(day) || []).length > 0,
-                current: hoursEditorDay === day,
+                on: (dayHoursByDate.get(col.day) || []).length > 0,
+                current: hoursEditorDay === col.day,
               }"
               :disabled="loading || saving"
-              :aria-pressed="hoursEditorDay === day"
+              :aria-pressed="hoursEditorDay === col.day"
               aria-label="แก้ไขเวลาทั้งวัน"
               title="แก้ไขเวลาทั้งวัน"
-              @click.stop="openDayHoursEditor(day)"
+              @click.stop="openDayHoursEditor(col.day)"
             >
-              <span>แก้ไข</span>
-              <span>เวลา</span>
+              <i class="ti ti-calendar-time" aria-hidden="true"></i>
             </button>
           </div>
         </div>
@@ -1683,7 +1810,7 @@ defineExpose({ reload: load, closeDrawer })
               class="bar ooo blocked-bar"
               :style="blk.style"
               :title="blk.reason === 'closed-day' ? 'ปิดทั้งวัน' : 'ปิดไม่ให้จอง'"
-              @click.stop="openEmptyPanel(col.day, Math.floor(blk.startM / 60))"
+              @click.stop="openBlockedBar(col.day, blk, $event)"
             >
               <span class="guest">ปิด</span>
             </div>
@@ -1728,14 +1855,19 @@ defineExpose({ reload: load, closeDrawer })
               @click.stop="openBookingDetail(bar.item, col.day, $event)"
             >
               <span class="guest">
+                <span class="guest-who" :class="{ 'member-visit-name': isVisitMember(bar.item), 'member-credit-name': isCreditMember(bar.item) }">
+                  {{ bar.item.user_name || '-' }}
+                </span>
                 <span class="guest-time">
                   <span>{{ bar.time.start }}</span>
                   <span v-if="bar.time.end">–{{ bar.time.end }}</span>
-                </span>
-                <span class="guest-who" :class="{ 'member-visit-name': isVisitMember(bar.item), 'member-credit-name': isCreditMember(bar.item) }">
-                  {{ bar.item.user_name || '-' }}
-                  <template v-if="membershipPayLabel(bar.item)"> · {{ membershipPayLabel(bar.item) }}</template>
-                  <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+                  <span
+                    v-if="membershipPayLabel(bar.item) || (!staffFilter && bar.item.staff_name)"
+                    class="guest-meta"
+                  >
+                    <template v-if="membershipPayLabel(bar.item)"> · {{ membershipPayLabel(bar.item) }}</template>
+                    <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+                  </span>
                 </span>
               </span>
             </div>
@@ -1753,11 +1885,10 @@ defineExpose({ reload: load, closeDrawer })
       <span><i class="booked"></i>{{ BOOKING_STATUS.pending.label }}</span>
       <span><i class="unconfirmed"></i>{{ BOOKING_STATUS.awaiting_payment.label }}</span>
       <span><i class="done"></i>{{ BOOKING_STATUS.done.label }}</span>
-      <span class="member-visit-name">ชื่อน้ำเงิน = เมมเบอร์ครั้ง</span>
-      <span class="member-credit-name">ชื่อเขียว = เมมเบอร์เครดิต</span>
+      <span class="member-visit-name">ชื่อน้ำเงิน = เมมเบอร์ครั้ง / เครดิต</span>
       <span><i class="ooo"></i>ปิดไม่ให้จอง</span>
       <small>
-        เขียวอ่อน = ว่าง · เหลือง = รอทำ · น้ำเงิน = รอชำระ · เขียวเข้ม = จบคิว · แดง = ปิดไม่ให้จอง · ลากคิวไปวางบนช่องว่างเท่านั้น
+        เหลือง = รอทำ · ฟ้า = รอชำระ · เขียวเข้ม = จบคิว · เขียวอ่อน = ว่าง · ชมพูอ่อน = ปิด · ลากคิวไปวางช่องว่างเท่านั้น
       </small>
     </footer>
 
@@ -1780,7 +1911,7 @@ defineExpose({ reload: load, closeDrawer })
                 <span class="chip" :class="dayPanel.blocked || dayPanel.closedDay ? 'ooo' : 'new'">
                   {{ dayPanel.blocked || dayPanel.closedDay ? 'ปิดไม่ให้จอง' : (dayPanel.past ? 'ย้อนหลัง' : 'ว่าง') }}
                 </span>
-                <h3>{{ pad2(dayPanel.hour) }}:00</h3>
+                <h3>{{ dayPanelRangeLabel(dayPanel) }}</h3>
                 <p>{{ dayPanel.day }} · จัดการคิว / ปิดเวลา</p>
               </template>
             </div>
@@ -1816,7 +1947,7 @@ defineExpose({ reload: load, closeDrawer })
 
             <template v-else-if="dayPanel">
               <section class="card">
-                <h4>{{ dayPanel.day }} · {{ pad2(dayPanel.hour) }}:00–{{ pad2(dayPanel.hour + 1) }}:00</h4>
+                <h4>{{ dayPanel.day }} · {{ dayPanelRangeLabel(dayPanel) }}</h4>
                 <p v-if="dayPanel.closedDay" class="note warn">
                   {{
                     staffFilter && closedDayMeta[dayPanel.day]?.shop
@@ -1826,16 +1957,19 @@ defineExpose({ reload: load, closeDrawer })
                         : 'วันนี้ปิดไม่รับคิวทั้งวัน'
                   }}
                 </p>
+                <p v-else-if="dayPanel.blocked?.reason === 'outside-hours'" class="note warn">
+                  ช่วงนี้อยู่นอกเวลาที่ตั้งไว้ กดเปิดให้จองเพื่อเพิ่มช่วงเวลานี้
+                </p>
                 <p v-else-if="dayPanel.blocked" class="note warn">ช่วงเวลานี้ถูกปิดไม่ให้จอง</p>
                 <p v-else-if="dayPanel.past" class="note">ช่วงย้อนหลัง — ดูประวัติหรือเพิ่มคิวย้อนหลังได้</p>
                 <p v-else class="note ok">ว่าง — เพิ่มคิวหรือปิดไม่ให้จองช่วงนี้ได้</p>
 
                 <button
-                  v-if="dayPanel.blocked?.block && !dayPanel.closedDay"
+                  v-if="!dayPanel.closedDay && (dayPanel.blocked?.block || dayPanel.blocked?.reason === 'outside-hours')"
                   type="button"
-                  class="btn ghost wide"
+                  class="btn wide"
                   :disabled="saving"
-                  @click="unblockHour"
+                  @click="openClosedSlot"
                 >เปิดให้จองช่วงนี้</button>
                 <button
                   v-else-if="!dayPanel.closedDay && !dayPanel.blocked"
@@ -1973,6 +2107,14 @@ defineExpose({ reload: load, closeDrawer })
             <template v-else-if="dayPanel">
               <button type="button" class="btn ghost" @click="closeDrawer">ปิด</button>
               <button
+                v-if="!dayPanel.closedDay && (dayPanel.blocked?.block || dayPanel.blocked?.reason === 'outside-hours')"
+                type="button"
+                class="btn"
+                :disabled="saving"
+                @click="openClosedSlot"
+              >เปิดให้จองช่วงนี้</button>
+              <button
+                v-else
                 type="button"
                 class="btn"
                 :disabled="dayPanel.closedDay || !!dayPanel.blocked"
@@ -1988,20 +2130,23 @@ defineExpose({ reload: load, closeDrawer })
 
 <style scoped>
 .pms-cal {
-  --q-booked: #f4f58a;
-  --q-booked-line: #d4d24a;
-  --q-done: #1b6b3a;
-  --q-done-line: #14532d;
-  --q-wait: #b9dcff;
-  --q-wait-line: #6aa4e8;
-  --q-closed: #e23b3b;
-  --q-closed-line: #b91c1c;
-  --q-closed-wash: #fde8e8;
-  --q-today: #DFE5F5;
-  --q-today-line: #4F5E88;
-  --q-open: #d9f5e4;
-  --q-open-line: #7dcea0;
-  --q-open-text: #14633a;
+  --q-ink: #111111;
+  --q-muted: #4b5563;
+  --q-line: #eceff3;
+  --q-booked: #f6ec86;
+  --q-booked-line: #ead96a;
+  --q-done: #9ed9ad;
+  --q-done-line: #7fc492;
+  --q-wait: #a8d4f5;
+  --q-wait-line: #7eb6e8;
+  --q-closed: #f7d5dc;
+  --q-closed-line: #e8b7c2;
+  --q-closed-wash: #fff6f7;
+  --q-today: #1d4f91;
+  --q-today-line: #163e74;
+  --q-open: #d9f0de;
+  --q-open-line: #b7dcc0;
+  --q-open-text: #111111;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2015,7 +2160,7 @@ defineExpose({ reload: load, closeDrawer })
 .cal-title { min-width: 0; flex: 1 1 140px; }
 .cal-toolbar h2 { margin: 0; font-size: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cal-toolbar h2 span, .cal-legend i { border-radius: 4px; }
-.cal-toolbar h2 span { background: var(--q-today); color: var(--q-today-line); font-size: 11px; padding: 1px 7px; }
+.cal-toolbar h2 span { background: #e8eef8; color: var(--q-today); font-size: 11px; padding: 1px 7px; }
 .cal-toolbar p, .cal-legend small { margin: 2px 0 0; color: var(--color-text-secondary); font-size: 12px; }
 .cal-toolbar label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--color-text-secondary); }
 .cal-toolbar input, .cal-toolbar select, .cal-toolbar button {
@@ -2029,9 +2174,9 @@ defineExpose({ reload: load, closeDrawer })
 .cal-toolbar .grow { flex: 1; min-width: 140px; }
 .cal-toolbar .grow input, .cal-toolbar .grow select { width: 100%; }
 .cal-toolbar button.on {
-  background: var(--q-today);
-  border-color: var(--q-today-line);
-  color: var(--color-text-primary);
+  background: #e8eef8;
+  border-color: var(--q-today);
+  color: var(--q-today);
 }
 .cal-error { margin: 0; color: var(--color-error); font-size: 13px; flex: none; }
 .staff-tabs {
@@ -2059,14 +2204,14 @@ defineExpose({ reload: load, closeDrawer })
   white-space: nowrap;
 }
 .staff-tabs button.on {
-  background: var(--q-today);
-  border-color: var(--q-today-line);
-  color: var(--color-text-primary);
+  background: #e8eef8;
+  border-color: var(--q-today);
+  color: var(--q-today);
 }
 .staff-tabs button:disabled { opacity: .55; cursor: default; }
 
 .cal-scroll {
-  --room-w: 72px;
+  --room-w: 64px;
   --day-w: 128px;
   --row-h: 48px;
   flex: 1 1 auto;
@@ -2074,112 +2219,133 @@ defineExpose({ reload: load, closeDrawer })
   overflow: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-surface-elevated);
+  scroll-padding-left: var(--room-w);
+  scrollbar-width: thin;
+  border: 1px solid var(--q-line);
+  border-radius: 8px;
+  background: #fff;
   touch-action: pan-x pan-y;
 }
 .cal-board { min-width: max-content; font-size: 12px; width: max-content; }
 .cal-head {
   position: sticky; top: 0; z-index: 4;
-  display: flex; background: var(--color-surface); border-bottom: 1px solid var(--color-border);
+  display: flex; background: #f8fafc; border-bottom: 1px solid var(--q-line);
 }
 .cal-head .sticky-room,
 .cal-head .day-head {
   flex: none;
   box-sizing: border-box;
   text-align: center;
-  padding: 6px 4px;
-  border-right: 1px solid var(--color-border);
+  padding: 6px 4px 8px;
+  border-right: 1px solid var(--q-line);
 }
 .cal-head .sticky-room {
   width: var(--room-w); min-width: var(--room-w);
   position: sticky; left: 0; z-index: 5;
-  background: var(--color-surface); color: var(--color-text-secondary); font-size: 11px; font-weight: 600;
+  display: flex; align-items: end; justify-content: center;
+  background: #f8fafc; color: var(--q-muted); font-size: 11px; font-weight: 600;
 }
-.day-head { width: var(--day-w); min-width: var(--day-w); color: var(--color-text-primary); }
-.day-head b { display: block; font-size: 13px; line-height: 1.1; }
-.day-head small { display: block; color: var(--color-text-secondary); font-weight: 500; line-height: 1.1; }
-.day-head small.month { min-height: 12px; color: var(--color-text-secondary); font-weight: 700; }
-.day-head.weekend { background: var(--color-surface-muted); }
-.day-head.past { background: var(--color-surface-muted); }
-.day-head.today {
-  background: var(--q-today);
-  color: var(--color-text-primary);
-  box-shadow: inset 0 -2px 0 var(--q-today-line);
-}
-.day-head.today small { color: var(--q-today-line); }
-.day-hours-btn {
+.day-head {
+  width: var(--day-w); min-width: var(--day-w);
+  color: var(--q-ink);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  margin-top: 4px;
-  min-height: 28px;
-  padding: 2px 1px;
-  border: 1px solid color-mix(in srgb, var(--q-today-line) 45%, white);
-  border-radius: 7px;
-  background: var(--color-surface-elevated);
-  color: var(--q-today-line);
-  font: inherit;
+  gap: 1px;
+}
+.day-head .dow {
+  display: block;
   font-size: 10px;
-  font-weight: 700;
-  line-height: 1.15;
-  cursor: pointer;
+  font-weight: 600;
+  color: var(--q-muted);
+  line-height: 1.1;
+  text-transform: uppercase;
 }
-.day-hours-btn:hover:not(:disabled) { background: var(--q-today); }
-.day-hours-btn:focus-visible { outline: 2px solid var(--q-today-line); outline-offset: 1px; }
-.day-hours-btn:disabled { opacity: 0.5; cursor: default; }
-.day-hours-btn.on {
+.day-head b { display: block; font-size: 16px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.day-head small { display: block; color: var(--q-muted); font-weight: 500; line-height: 1.1; }
+.day-head small.month { min-height: 12px; color: var(--q-muted); font-weight: 700; font-size: 10px; }
+.day-head .occ {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--q-today);
+  min-height: 14px;
+}
+.day-head.weekend { background: #f4f6f8; }
+.day-head.past { background: #f4f6f8; }
+.day-head.today {
   background: var(--q-today);
-  border-color: var(--q-today-line);
-  color: var(--color-text-primary);
-}
-.day-head.today .day-hours-btn {
-  background: var(--color-surface-elevated);
-  color: var(--q-today-line);
-  border-color: color-mix(in srgb, var(--q-today-line) 40%, white);
-}
-.day-head.today .day-hours-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--q-today) 70%, white); }
-.day-head.today .day-hours-btn.on {
-  background: var(--q-today-line);
   color: #fff;
-  border-color: var(--q-today-line);
 }
-.day-head.today .day-hours-btn:focus-visible { outline-color: var(--q-today-line); }
+.day-head.today .dow,
+.day-head.today small,
+.day-head.today .occ { color: rgba(255, 255, 255, 0.82); }
+.day-hours-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--q-muted);
+  font: inherit;
+  cursor: pointer;
+  opacity: 0.45;
+}
+.day-hours-btn i { font-size: 14px; line-height: 1; }
+.day-head:hover .day-hours-btn,
+.day-hours-btn.on,
+.day-hours-btn.current { opacity: 1; }
+.day-hours-btn:hover:not(:disabled) { background: rgba(29, 79, 145, 0.1); color: var(--q-today); opacity: 1; }
+.day-hours-btn:focus-visible { outline: 2px solid var(--q-today); outline-offset: 1px; }
+.day-hours-btn:disabled { opacity: 0.5; cursor: default; }
+.day-hours-btn.on { color: var(--q-today); background: rgba(29, 79, 145, 0.1); }
+.day-head.today .day-hours-btn { color: rgba(255, 255, 255, 0.88); }
+.day-head.today .day-hours-btn:hover:not(:disabled),
+.day-head.today .day-hours-btn.on { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.day-head.today .day-hours-btn:focus-visible { outline-color: #fff; }
 .day-hours-btn.current { box-shadow: inset 0 0 0 1px currentColor; }
 
-.cal-body { display: flex; position: relative; }
+.cal-body { display: flex; position: relative; background: #fff; }
 .time-rail {
   position: sticky; left: 0; z-index: 3;
   width: var(--room-w); min-width: var(--room-w);
-  background: var(--color-surface-elevated); border-right: 1px solid var(--color-border); box-sizing: border-box;
+  background: #f8fafc; border-right: 1px solid var(--q-line); box-sizing: border-box;
 }
 .time-label {
   box-sizing: border-box;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
+  padding: 5px 8px 0;
+  border-bottom: 1px solid var(--q-line);
+  color: var(--q-ink);
 }
-.time-label b { display: block; font-size: 12px; font-variant-numeric: tabular-nums; }
+.time-label b {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
 
 .day-col {
   position: relative;
   flex: none;
   width: var(--day-w); min-width: var(--day-w);
-  border-right: 1px solid var(--color-border);
-  background: var(--color-surface-elevated);
+  border-right: 1px solid var(--q-line);
+  background: #fff;
   cursor: crosshair;
 }
-.day-col.weekend { background: var(--color-surface); }
-.day-col.past { background: var(--color-surface-muted); }
+.day-col.weekend { background: #fcfdfe; }
+.day-col.past { background: #fafbfc; }
 .day-col.closed { background: var(--q-closed-wash); }
-.day-col.drop-ok { background: var(--q-open); }
+.day-col.drop-ok { background: #eef8f2; }
 .day-col.drop-bad { background: var(--q-closed-wash); }
 .hour-line {
   box-sizing: border-box;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--q-line);
   pointer-events: none;
 }
 
@@ -2189,59 +2355,77 @@ defineExpose({ reload: load, closeDrawer })
   box-sizing: border-box;
   display: flex;
   align-items: flex-start;
-  padding-top: 2px;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
+  color: var(--q-ink);
 }
 .bar.booked {
   background: var(--q-booked);
-  border-color: var(--q-booked-line);
+  box-shadow: inset 0 0 0 1px var(--q-booked-line);
+  color: #111;
 }
 .bar.unconfirmed {
   background: var(--q-wait);
-  border-color: var(--q-wait-line);
+  box-shadow: inset 0 0 0 1px var(--q-wait-line);
+  color: #111;
 }
 .bar.done {
   background: var(--q-done);
-  border-color: var(--q-done-line);
+  box-shadow: inset 0 0 0 1px var(--q-done-line);
+  color: #111;
 }
-.bar.done .guest { color: #fff; }
+.bar.done .guest { color: inherit; }
 .bar.done .guest-who { opacity: 1; }
 .bar.done .member-visit-name,
-.bar.done .guest-who.member-visit-name { color: #dbeafe; }
+.bar.done .guest-who.member-visit-name,
 .bar.done .member-credit-name,
-.bar.done .guest-who.member-credit-name { color: #bbf7d0; }
-.bar.cancelled { background: var(--color-surface-muted); border-color: var(--color-border-strong); }
+.bar.done .guest-who.member-credit-name { color: #1e3a8a; }
+.bar.cancelled { background: #eef1f4; box-shadow: inset 0 0 0 1px #d9dee5; }
 .bar.ooo {
   background: var(--q-closed);
-  border-color: var(--q-closed-line);
-  z-index: 1; opacity: .92; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--q-closed-line);
+  z-index: 1;
+  cursor: pointer;
 }
-.bar.ooo .guest { color: #fff; }
+.bar.ooo .guest { color: #111; font-weight: 700; }
 .bar.open-slot {
   background: var(--q-open);
-  border-color: var(--q-open-line);
+  box-shadow: inset 0 0 0 1px var(--q-open-line);
   z-index: 1;
-  opacity: .95;
   cursor: pointer;
 }
 .bar.open-slot .guest {
   color: var(--q-open-text);
   font-weight: 700;
+  opacity: 1;
 }
-.bar:hover { box-shadow: 0 0 0 2px color-mix(in srgb, var(--q-today-line) 35%, transparent); z-index: 3; }
+.bar:hover {
+  box-shadow:
+    inset 0 0 0 1px rgba(40, 50, 60, 0.14),
+    0 1px 2px rgba(28, 40, 58, 0.16);
+  z-index: 3;
+}
+.bar.open-slot:hover,
+.bar.open-slot:focus-visible {
+  background: #ccead3;
+  box-shadow: inset 0 0 0 1px var(--q-open-line);
+}
+.bar:focus-visible {
+  outline: 2px solid var(--q-today);
+  outline-offset: 0;
+}
 .guest {
   min-width: 0; max-width: 100%; box-sizing: border-box;
-  padding: 1px 6px; overflow: hidden;
-  font-size: 11px; font-weight: 700; color: var(--color-text-primary);
+  padding: 1px 2px 1px 4px; overflow: hidden;
+  font-size: 12px; font-weight: 700; color: inherit;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-start;
   gap: 0;
-  line-height: 1.15;
+  line-height: 1.2;
   white-space: normal;
 }
 .guest-time {
@@ -2249,8 +2433,11 @@ defineExpose({ reload: load, closeDrawer })
   flex-flow: row wrap;
   align-items: baseline;
   max-width: 100%;
+  font-size: 11px;
+  font-weight: 700;
+  color: inherit;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 .guest-time > span {
   white-space: nowrap;
@@ -2261,17 +2448,13 @@ defineExpose({ reload: load, closeDrawer })
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-weight: 600;
-  opacity: .92;
+  font-weight: 800;
 }
 .member-visit-name,
-.guest-who.member-visit-name {
-  color: #1d4ed8;
-  font-weight: 700;
-}
+.guest-who.member-visit-name,
 .member-credit-name,
 .guest-who.member-credit-name {
-  color: #0f766e;
+  color: #1d4ed8;
   font-weight: 700;
 }
 .bar[draggable="true"] { cursor: grab; }
@@ -2281,9 +2464,13 @@ defineExpose({ reload: load, closeDrawer })
 .cal-body.is-dragging .bar:not(.dragging) { pointer-events: none; }
 .cal-body.is-dragging .blocked-bar,
 .cal-body.is-dragging .open-slot { pointer-events: none; }
+.cal-body.is-dragging .bar.open-slot {
+  background: #ccead3;
+  box-shadow: inset 0 0 0 1px var(--q-open-line);
+}
 .today-line {
-  position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
-  background: var(--q-today-line); pointer-events: none; z-index: 1;
+  position: absolute; inset: 0; width: auto;
+  background: rgba(29, 79, 145, 0.04); pointer-events: none; z-index: 0;
 }
 .cal-empty, .cal-loading { padding: 28px; text-align: center; color: var(--color-text-secondary); }
 .cal-legend {
@@ -2294,7 +2481,7 @@ defineExpose({ reload: load, closeDrawer })
   font-size: 12px;
   flex: none;
 }
-.cal-legend i { width: 14px; height: 14px; display: inline-block; margin-right: 4px; vertical-align: -2px; }
+.cal-legend i { width: 14px; height: 10px; display: inline-block; margin-right: 4px; vertical-align: 0; border-radius: 3px; }
 .cal-legend .open { background: var(--q-open); border: 1px solid var(--q-open-line); box-sizing: border-box; }
 .cal-legend .booked { background: var(--q-booked); border: 1px solid var(--q-booked-line); box-sizing: border-box; }
 .cal-legend .unconfirmed { background: var(--q-wait); border: 1px solid var(--q-wait-line); box-sizing: border-box; }
@@ -2328,12 +2515,12 @@ defineExpose({ reload: load, closeDrawer })
   font-size: 12px; font-weight: 700; color: #142033;
 }
 .chip.booked { background: var(--q-booked); }
-.chip.unconfirmed { background: var(--q-wait); }
-.chip.done { background: var(--q-done); color: #fff; }
+.chip.unconfirmed { background: var(--q-wait); color: #16344f; }
+.chip.done { background: var(--q-done); color: #14532d; }
 .chip.cancelled { background: var(--color-surface-muted); }
-.chip.ooo { background: var(--q-closed); color: #fff; }
+.chip.ooo { background: var(--q-closed); color: #9a4458; }
 .chip.new { background: var(--q-open); color: var(--q-open-text); }
-.chip.history { background: var(--q-done); color: #fff; }
+.chip.history { background: var(--q-done); color: #14532d; }
 .drawer-body {
   flex: 1; min-height: 0; overflow-y: auto;
   padding: 16px 20px; display: flex; flex-direction: column; gap: 12px;
@@ -2418,35 +2605,6 @@ defineExpose({ reload: load, closeDrawer })
   }
   .days-row input[type="number"] {
     width: 52px;
-  }
-  .day-head {
-    padding: 4px 2px;
-  }
-  .day-head b {
-    font-size: 12px;
-  }
-  .day-head small {
-    font-size: 10px;
-  }
-  .time-label {
-    padding: 2px 4px;
-  }
-  .time-label b {
-    font-size: 11px;
-  }
-  .guest {
-    font-size: 10px;
-    padding: 1px 3px;
-    gap: 0;
-    line-height: 1.05;
-  }
-  .guest-time {
-    font-size: 10px;
-    line-height: 1.05;
-  }
-  .guest-who {
-    font-size: 9px;
-    margin-top: 1px;
   }
   .cal-legend small {
     display: none;
