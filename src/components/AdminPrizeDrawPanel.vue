@@ -70,16 +70,20 @@ function removePrize(index) {
 }
 
 function slotPrizesFromDefaults() {
-  return SYMBOLS.map((item) => ({
+  const weights = [17, 17, 17, 17, 16, 16]
+  return SYMBOLS.map((item, index) => ({
     name: slotPrizeName(item),
-    weight: 1,
+    weight: weights[index],
     points_reward: item.multiplier,
   }))
 }
 
 function setKind(kind) {
   form.value.kind = kind
-  if (kind === 'slot') form.value.prizes = slotPrizesFromDefaults()
+  if (kind === 'slot') {
+    form.value.prizes = slotPrizesFromDefaults()
+    form.value.play_cost = 10
+  }
 }
 
 async function loadCurrent() {
@@ -136,10 +140,24 @@ async function startGame() {
     return
   }
   if (isSlot.value) {
+    if (chanceTotal.value !== 100) {
+      errorMessage.value = `โอกาสออกรวมกันต้องได้ 100% ตอนนี้ได้ ${chanceTotal.value}%`
+      return
+    }
+    const playCost = Math.round(Number(form.value.play_cost))
+    if (!Number.isInteger(playCost) || playCost < 1) {
+      errorMessage.value = 'กำหนดแต้มขั้นต่ำอย่างน้อย 1'
+      return
+    }
     const next = slotPrizesFromDefaults().map((item, index) => ({
       ...item,
+      weight: Math.round(Number(form.value.prizes[index]?.weight)),
       points_reward: Math.round(Number(form.value.prizes[index]?.points_reward)),
     }))
+    if (next.some((item) => !Number.isInteger(item.weight) || item.weight < 1 || item.weight > 100)) {
+      errorMessage.value = 'โอกาสออกต้องเป็น 1 ถึง 100 ทุกสัญลักษณ์'
+      return
+    }
     if (next.some((item) => !Number.isInteger(item.points_reward) || item.points_reward < 1)) {
       errorMessage.value = 'ใส่ตัวคูณอย่างน้อย 1 ทุกสัญลักษณ์'
       return
@@ -209,6 +227,7 @@ function formatWhen(iso) {
 watch(() => form.value.kind, (kind) => {
   if (kind === 'slot') {
     form.value.prizes = slotPrizesFromDefaults()
+    form.value.play_cost = 10
     return
   }
   if (kind === 'lottery') {
@@ -254,10 +273,12 @@ onMounted(() => {
         </span>
       </header>
       <p class="live-cost">
-        {{ game.kind === 'slot' ? 'เหรียญในเกม เริ่ม 1,000' : `${Number(game.play_cost).toLocaleString('th-TH')} แต้มต่อการเล่น` }}
+        {{ game.kind === 'slot'
+          ? `แต้มขั้นต่ำ ${Number(game.play_cost).toLocaleString('th-TH')} · แทง 10 / 50 / 100`
+          : `${Number(game.play_cost).toLocaleString('th-TH')} แต้มต่อการเล่น` }}
       </p>
       <p class="muted">สิ้นสุด {{ formatWhen(game.ends_at) }}</p>
-      <p v-if="game.kind === 'slot'" class="muted">แทง 10 / 50 / 100 · ออกซ้ำ 3 ช่องคูณตามตาราง · ไม่หักแต้มร้าน</p>
+      <p v-if="game.kind === 'slot'" class="muted">ใช้แต้มจากการจอง · ออกซ้ำ 3 ช่องคูณตามตาราง</p>
 
       <ul class="prize-cards">
         <li v-for="item in prizes" :key="item.id">
@@ -270,7 +291,7 @@ onMounted(() => {
           <p v-if="game.kind === 'lottery'" class="muted">
             {{ item.winning_number ? `เลขที่ออก ${item.winning_number}` : 'ยังไม่ออกเลข' }}
           </p>
-          <p v-else-if="game.kind === 'slot'" class="muted">ออกซ้ำ 3 ช่อง</p>
+          <p v-else-if="game.kind === 'slot'" class="muted">โอกาสออก {{ item.weight }}% · ออกซ้ำ 3 ช่อง</p>
           <template v-else>
             <p class="muted">โอกาส {{ item.weight }}%</p>
             <p v-if="game.kind === 'egg'" class="muted">เหลือ {{ item.quantity_remaining }} จาก {{ item.quantity }}</p>
@@ -339,8 +360,8 @@ onMounted(() => {
         </button>
       </div>
       <div class="form-grid">
-        <label v-if="!isSlot">
-          แต้มต่อการเล่น
+        <label>
+          {{ isSlot ? 'แต้มขั้นต่ำที่ต้องมี (จากการจอง)' : 'แต้มต่อการเล่น' }}
           <input v-model.number="form.play_cost" class="admin-input" type="number" min="1" step="1" required />
         </label>
         <label>
@@ -348,16 +369,25 @@ onMounted(() => {
           <input v-model="form.ends_at" class="admin-input" type="datetime-local" required />
         </label>
       </div>
-      <p v-if="isSlot" class="muted">สล็อตใช้เหรียญในเกม เริ่มที่ 1,000 แทงได้ 10 / 50 / 100 ไม่หักแต้มร้าน ตั้งตัวคูณเมื่อออกซ้ำ 3 ช่องได้ด้านล่าง</p>
+      <p v-if="isSlot" class="muted">ลูกค้าใช้แต้มจากการจอง · แทง 10 / 50 / 100 · ตั้งโอกาสออกรวม 100% และตัวคูณเมื่อออกซ้ำ 3 ช่อง</p>
       <template v-if="isSlot">
         <div v-for="(item, index) in form.prizes" :key="item.name" class="prize-edit">
           <div class="prize-edit-head">
             <strong>{{ item.name }}</strong>
           </div>
-          <label>
-            คูณเมื่อออก 3 ช่อง
-            <input v-model.number="item.points_reward" class="admin-input" type="number" min="1" max="9999" step="1" required />
-          </label>
+          <div class="form-grid">
+            <label>
+              โอกาสออก (%)
+              <input v-model.number="item.weight" class="admin-input" type="number" min="1" max="100" step="1" required />
+            </label>
+            <label>
+              คูณเมื่อออก 3 ช่อง
+              <input v-model.number="item.points_reward" class="admin-input" type="number" min="1" max="9999" step="1" required />
+            </label>
+          </div>
+        </div>
+        <div class="chance-box" :class="{ warn: chanceTotal !== 100 }">
+          <p>รวมโอกาสออก {{ chanceTotal }}% ต้องได้ 100%</p>
         </div>
       </template>
       <template v-else>

@@ -5,7 +5,12 @@ import { useSlot } from '../composables/useSlot'
 
 const props = defineProps({
   prizes: { type: Array, default: () => [] },
+  points: { type: Number, default: 0 },
+  minPlay: { type: Number, default: 1 },
+  onSpin: { type: Function, required: true },
 })
+
+const emit = defineEmits(['error'])
 
 const {
   BETS,
@@ -18,18 +23,30 @@ const {
   message,
   busy,
   canSpin,
-  needsReset,
+  needsMorePoints,
+  minPlay,
   setBet,
   spin,
-  reset,
-} = useSlot(() => props.prizes)
+} = useSlot({
+  prizeSource: () => props.prizes,
+  balance: () => props.points,
+  minBalance: () => props.minPlay,
+  onSpin: async (stake) => {
+    try {
+      return await props.onSpin(stake)
+    } catch (err) {
+      emit('error', err?.response?.data?.error || 'หมุนไม่สำเร็จ')
+      throw err
+    }
+  },
+})
 </script>
 
 <template>
   <div class="slot-root">
     <article class="machine">
       <header class="balance">
-        <span>เหรียญคงเหลือ</span>
+        <span>แต้มคงเหลือ</span>
         <strong>{{ balance.toLocaleString('th-TH') }}</strong>
       </header>
 
@@ -59,17 +76,10 @@ const {
         </button>
       </div>
 
+      <p v-if="needsMorePoints" class="low-points">
+        แต้มไม่พอเล่น · ต้องมีอย่างน้อย {{ Math.max(minPlay, BETS[0]).toLocaleString('th-TH') }} แต้มจากการจอง
+      </p>
       <button
-        v-if="needsReset"
-        type="button"
-        class="reset"
-        :disabled="busy"
-        @click="reset"
-      >
-        เริ่มใหม่ด้วย 1,000 เหรียญ
-      </button>
-      <button
-        v-else
         type="button"
         class="spin"
         :disabled="!canSpin"
@@ -140,6 +150,12 @@ const {
   font-size: 14px;
   font-weight: 500;
   color: #ffe9b0;
+}
+.low-points {
+  margin: 0 0 10px;
+  text-align: center;
+  font-size: 13px;
+  color: #e8c98a;
 }
 .bets {
   display: grid;

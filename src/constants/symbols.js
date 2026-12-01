@@ -1,5 +1,4 @@
 /** สัญลักษณ์สล็อตและตัวคูณเมื่อออกซ้ำ 3 ช่อง */
-export const START_BALANCE = 1000
 export const BETS = [10, 50, 100]
 
 export const SYMBOLS = [
@@ -19,17 +18,28 @@ export function symbolsFromPrizes(prizes) {
   return SYMBOLS.map((item, index) => {
     const row = Array.isArray(prizes) ? prizes[index] : null
     const multiplier = Math.round(Number(row?.points_reward ?? row?.multiplier ?? item.multiplier))
+    const weight = Math.round(Number(row?.weight ?? 0))
     return {
       ...item,
       multiplier: Number.isInteger(multiplier) && multiplier >= 1 ? multiplier : item.multiplier,
+      weight: Number.isInteger(weight) && weight > 0 ? weight : 1,
     }
   })
 }
 
 export function randomSymbol(random = Math.random, table = SYMBOLS) {
   const list = table?.length ? table : SYMBOLS
-  const index = Math.min(list.length - 1, Math.floor(random() * list.length))
-  return list[index].emoji
+  const total = list.reduce((sum, item) => sum + Math.max(0, Number(item.weight) || 0), 0)
+  if (total <= 0) {
+    const index = Math.min(list.length - 1, Math.floor(random() * list.length))
+    return list[index].emoji
+  }
+  let roll = random() * total
+  for (const item of list) {
+    roll -= Math.max(0, Number(item.weight) || 0)
+    if (roll < 0) return item.emoji
+  }
+  return list[list.length - 1].emoji
 }
 
 export function pickFinalReels(random = Math.random, table = SYMBOLS) {

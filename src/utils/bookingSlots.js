@@ -137,6 +137,56 @@ export function getOfferedSlotMinutes(baseSlot, slotHours = DEFAULT_SLOT_HOURS) 
   return normalizeBookingSlotHours(slotHours) * 60
 }
 
+export const MIN_SHORTEN_MINUTES = 15
+
+export function bookingShortenFloorMinutes(extendByServices, serviceMinutes) {
+  const service = Math.max(0, Number(serviceMinutes) || 0)
+  if (extendByServices) return Math.max(MIN_SHORTEN_MINUTES, service)
+  return MIN_SHORTEN_MINUTES
+}
+
+export function shortenEndHourOptions(startM, currentEndM, minDurationMinutes) {
+  const start = Number(startM)
+  const currentEnd = Number(currentEndM)
+  const floor = Math.max(MIN_SHORTEN_MINUTES, Number(minDurationMinutes) || MIN_SHORTEN_MINUTES)
+  const minEnd = start + floor
+  const last = currentEnd - 1
+  if (!Number.isFinite(start) || !Number.isFinite(currentEnd) || last < minEnd) return []
+  const hours = []
+  for (let hour = Math.floor(minEnd / 60); hour <= Math.floor(last / 60); hour += 1) {
+    hours.push(hour)
+  }
+  return hours
+}
+
+export function evaluateShortenEnd({ startM, currentEndM, endHour, endMinute, minDurationMinutes } = {}) {
+  const start = Number(startM)
+  const currentEnd = Number(currentEndM)
+  const hour = Number(endHour)
+  const minute = Number(endMinute)
+  const floor = Math.max(MIN_SHORTEN_MINUTES, Number(minDurationMinutes) || MIN_SHORTEN_MINUTES)
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return { error: 'ชั่วโมงไม่ถูกต้อง' }
+  if (!Number.isInteger(minute) || minute < 0 || minute > 59) return { error: 'นาทีต้องเป็นจำนวนเต็ม 0–59' }
+  const endM = hour * 60 + minute
+  const minEnd = start + floor
+  if (endM === currentEnd) return { unchanged: true, endM }
+  if (endM > currentEnd) return { error: 'ย่อได้แค่เวลาที่สั้นกว่าคิวปัจจุบัน' }
+  if (endM <= start) return { error: 'เวลาสิ้นสุดต้องหลังเวลาเริ่ม' }
+  if (endM < minEnd) {
+    const minSlot = makeBookingSlot(Math.floor(start / 60), ((start % 60) + 60) % 60, Math.floor(minEnd / 60), minEnd % 60)
+    return { error: `ย่อได้สั้นสุด ${slotLabel(minSlot)}` }
+  }
+  const slot = makeBookingSlot(Math.floor(start / 60), ((start % 60) + 60) % 60, hour, minute)
+  return {
+    ok: true,
+    endM,
+    endHour: hour,
+    endMinute: minute,
+    slot,
+    label: slotLabel(slot),
+  }
+}
+
 export function applyServiceDurationToSlot(baseSlot, totalServiceMinutes, slotHours = DEFAULT_SLOT_HOURS) {
   if (!baseSlot) return null
   const minMinutes = getOfferedSlotMinutes(baseSlot, slotHours)

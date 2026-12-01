@@ -123,6 +123,14 @@ function closeWheelResult() {
   wheelOpen.value = false
 }
 
+async function spinSlot(bet) {
+  const { data } = await api.post('/api/prizes/play', { bet })
+  points.value = Number(data.points_balance) || 0
+  if (auth.user) auth.user = { ...auth.user, total_points: points.value }
+  rememberPlay(data)
+  return data
+}
+
 async function play(eggIndex = 0) {
   if (!canPlay.value) return
   playing.value = true
@@ -198,7 +206,7 @@ onBeforeUnmount(() => {
       <div class="page-head-row">
         <div>
           <h1 class="app-page-title">สุ่มรางวัล</h1>
-          <p class="muted">{{ game?.kind === 'slot' ? 'สล็อตเล่นด้วยเหรียญในเกม' : 'ใช้แต้มของสาขานี้' }}</p>
+          <p class="muted">ใช้แต้มของสาขานี้ (ได้จากการจอง)</p>
         </div>
         <AccountMenuDrawer />
       </div>
@@ -217,7 +225,7 @@ onBeforeUnmount(() => {
         </div>
         <template v-else>
           <section class="hero" :class="{ 'hero-slot': game.kind === 'slot' }">
-            <div v-if="game.kind !== 'slot'" class="hero-points">
+            <div class="hero-points">
               <span>แต้มที่มี</span>
               <strong>{{ formatPoints(points) }}</strong>
             </div>
@@ -226,8 +234,10 @@ onBeforeUnmount(() => {
                 <i class="ti" :class="kindIcon" aria-hidden="true"></i>
                 {{ kindLabel }}
               </span>
-              <p v-if="game.kind !== 'slot'">{{ formatPoints(game.play_cost) }} แต้ม/ครั้ง</p>
-              <p v-else>แทง 10 / 50 / 100 เหรียญ</p>
+              <p v-if="game.kind === 'slot'">
+                แทง 10 / 50 / 100 แต้ม · ต้องมีอย่างน้อย {{ formatPoints(game.play_cost) }} แต้ม
+              </p>
+              <p v-else>{{ formatPoints(game.play_cost) }} แต้ม/ครั้ง</p>
               <p>ถึง {{ formatWhen(game.ends_at) }}</p>
             </div>
           </section>
@@ -253,7 +263,13 @@ onBeforeUnmount(() => {
           </section>
 
           <section v-if="game.kind === 'slot'" class="stage slot-stage">
-            <SlotMachine :prizes="prizes" />
+            <SlotMachine
+              :prizes="prizes"
+              :points="points"
+              :min-play="Number(game.play_cost)"
+              :on-spin="spinSlot"
+              @error="(msg) => { errorMessage = msg }"
+            />
           </section>
 
           <section v-if="game.kind === 'egg'" class="stage egg-stage">

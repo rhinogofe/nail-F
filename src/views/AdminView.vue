@@ -35,7 +35,7 @@ const adminSwal = Swal.mixin({
     container: 'swal-over-app-modal',
   },
 })
-import { buildBookingSlotSelectOptions, buildMoveBookingSlotSelectOptions, slotTimeLabel, normalizeShopOpenHour, normalizeShopLastBookingHour, normalizeBookingSlotHours, normalizeBookingMinGapMinutes, resolveEffectiveMinGapMinutes, bookingEndHour, formatHmLabel, formatLastBookingOptionLabel, availableStartHoursForDay, availableStartMinutesForHour, maxEndMinutesForDayHourStart, maxEndMinutesForDayHourEdit, toMinutesFromHm, bookingRowToSlot, slotLabel, slotKey, parseSlotKey, formatDurationMinutes, sumOptionDurationMinutes, applyServiceDurationToSlot } from '../utils/bookingSlots'
+import { buildBookingSlotSelectOptions, buildMoveBookingSlotSelectOptions, slotTimeLabel, normalizeShopOpenHour, normalizeShopLastBookingHour, normalizeBookingSlotHours, normalizeBookingMinGapMinutes, resolveEffectiveMinGapMinutes, bookingEndHour, formatHmLabel, formatLastBookingOptionLabel, availableStartHoursForDay, availableStartMinutesForHour, maxEndMinutesForDayHourStart, maxEndMinutesForDayHourEdit, toMinutesFromHm, bookingRowToSlot, slotLabel, slotKey, parseSlotKey, formatDurationMinutes, sumOptionDurationMinutes, applyServiceDurationToSlot, bookingShortenFloorMinutes, shortenEndHourOptions, evaluateShortenEnd } from '../utils/bookingSlots'
 import { clipThumbnailSrc } from '../utils/clipThumbnail'
 import { UI_FIELD_GROUPS } from '../constants/uiSettingsFields'
 import { BOOKING_STATUS, BOOKING_STATUS_FILTERS, CALENDAR_PAID_LABEL, bookingStatusLabel } from '../constants/bookingStatus'
@@ -533,6 +533,9 @@ const bookingEditUserQuery = ref('')
 const bookingEditOriginalSlotKey = ref('')
 const bookingEditOriginalDate = ref('')
 const bookingEditMoveToSlotKey = ref('')
+const bookingEditShortenOn = ref(false)
+const bookingEditShortenEndH = ref(0)
+const bookingEditShortenEndM = ref(0)
 const bookingEditDate = ref('')
 const bookingRestoreStatus = ref('')
 const bookingRestoreConflictHint = ref('')
@@ -724,6 +727,8 @@ const bookingEditSelectedTotalMinutes = computed(() =>
 )
 
 const bookingEditPredictedSlot = computed(() => {
+  const choice = bookingEditShortenChoice.value
+  if (choice?.ok) return choice.slot
   const base = bookingEditSelectedSlot.value
   if (!base) return null
   if (!extendBookingByServices.value) return base
@@ -742,6 +747,72 @@ const bookingEditPredictedEndLabel = computed(() => {
 const bookingEditServiceDurationLabel = computed(() =>
   formatDurationMinutes(bookingEditSelectedTotalMinutes.value)
 )
+
+const bookingEditShortenContext = computed(() => {
+  if (isBookingRestoreMode.value) return null
+  if (bookingEditMoveToSlotKey.value) return { blocked: 'ย้ายเวลากับย่อเวลาทำพร้อมกันไม่ได้ ให้คงเวลาเดิมไว้ก่อน' }
+  if (bookingEditDate.value !== bookingEditOriginalDate.value) {
+    return { blocked: 'ย่อเวลาใช้ได้เมื่อไม่เปลี่ยนวัน' }
+  }
+  const slot = parseSlotKey(bookingEditOriginalSlotKey.value)
+  if (!slot) return null
+  const startM = toMinutesFromHm(slot.startHour, slot.startMinute ?? 0)
+  const currentEndM = toMinutesFromHm(slot.endHour, slot.endMinute ?? 0)
+  const floor = bookingShortenFloorMinutes(
+    extendBookingByServices.value,
+    bookingEditSelectedTotalMinutes.value
+  )
+  const hours = shortenEndHourOptions(startM, currentEndM, floor)
+  const serviceMinutes = bookingEditSelectedTotalMinutes.value
+  const minEndM = startM + floor
+  const minLabel = formatHmLabel(Math.floor(minEndM / 60), minEndM % 60)
+  let hint = ''
+  if (!hours.length) {
+    if (extendBookingByServices.value && serviceMinutes > 0 && floor >= currentEndM - startM) {
+      hint = `ย่อไม่ได้ คิวต้องยาวอย่างน้อย ${formatDurationMinutes(floor)} ตามเวลารวมบริการ`
+    }
+  } else if (extendBookingByServices.value && serviceMinutes > 0) {
+    hint = `ย่อได้สั้นสุด ${minLabel} (${formatDurationMinutes(floor)} ตามเวลารวมบริการ) พิมพ์นาทีได้เอง`
+  } else {
+    hint = `ย่อได้สั้นสุด ${minLabel} พิมพ์นาทีได้เอง`
+  }
+  return { hours, hint, floor, startM, currentEndM, minEndM }
+})
+
+const bookingEditShortenChoice = computed(() => {
+  const ctx = bookingEditShortenContext.value
+  if (!bookingEditShortenOn.value || !ctx || ctx.blocked || !ctx.hours?.length) return null
+  return evaluateShortenEnd({
+    startM: ctx.startM,
+    currentEndM: ctx.currentEndM,
+    endHour: bookingEditShortenEndH.value,
+    endMinute: bookingEditShortenEndM.value,
+    minDurationMinutes: ctx.floor,
+  })
+})
+
+const bookingEditShortenHint = computed(() => {
+  const ctx = bookingEditShortenContext.value
+  if (!ctx) return ''
+  if (ctx.blocked) return ctx.blocked
+  if (bookingEditShortenChoice.value?.error) return bookingEditShortenChoice.value.error
+  if (bookingEditShortenChoice.value?.ok) return `จะย่อเป็น ${bookingEditShortenChoice.value.label}`
+  return ctx.hint || ''
+})
+const canChooseBookingShorten = computed(() => (bookingEditShortenContext.value?.hours || []).length > 0)
+
+function primeBookingShortenFields() {
+  const ctx = bookingEditShortenContext.value
+  if (!ctx?.hours?.length) return
+  const endM = Math.max(ctx.minEndM, ctx.currentEndM - 1)
+  bookingEditShortenEndH.value = Math.floor(endM / 60)
+  bookingEditShortenEndM.value = endM % 60
+}
+
+function onBookingShortenToggle() {
+  bookingEditError.value = ''
+  if (bookingEditShortenOn.value) primeBookingShortenFields()
+}
 
 const bookingAddSelectedSlot = computed(() => {
   const key = bookingAddSlotKey.value
@@ -4314,6 +4385,7 @@ async function editBooking(item) {
   bookingEditOriginalDate.value = bookingEditDate.value
   bookingEditOriginalSlotKey.value = slotKey(bookingRowToSlot(item, bookingSlotHours.value))
   bookingEditMoveToSlotKey.value = ''
+  bookingEditShortenOn.value = false
   bookingEditExtraHours.value = []
   bookingEditDayHours.value = []
   bookingEditDayClosed.value = false
@@ -4442,6 +4514,22 @@ async function saveBookingEdit() {
     bookingEditError.value = 'กรุณาเลือกเวลา'
     return
   }
+  const choice = bookingEditShortenOn.value ? bookingEditShortenChoice.value : null
+  if (bookingEditShortenOn.value) {
+    if (!choice?.ok) {
+      bookingEditError.value = choice?.error || 'เวลาที่ย่อไม่ถูกต้อง'
+      return
+    }
+    const confirmed = await Swal.fire({
+      title: 'ย่อเวลาคิว?',
+      text: `${bookingEditCurrentHourLabel.value} → ${choice.label}`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'ย่อเวลา',
+      cancelButtonText: 'ยกเลิก',
+    })
+    if (!confirmed.isConfirmed) return
+  }
 
   bookingEditSaving.value = true
   bookingEditError.value = ''
@@ -4459,6 +4547,10 @@ async function saveBookingEdit() {
     if (bookingEditMoveToSlotKey.value) {
       payload.end_hour = slot.endHour
       payload.end_minute = slot.endMinute
+    } else if (choice?.ok) {
+      payload.shorten_end = true
+      payload.end_hour = choice.endHour
+      payload.end_minute = choice.endMinute
     }
     const { data } = await api.patch(`/api/admin/bookings/${bookingEditItem.value.id}`, payload)
     message.value = data?.message || 'บันทึกแล้ว'
@@ -8997,7 +9089,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               class="admin-input"
               :class="{ 'booking-restore-slot': isBookingRestoreMode }"
               :disabled="bookingEditLoading"
-              @change="bookingEditError = ''"
+              @change="bookingEditError = ''; bookingEditShortenOn = false"
             >
               <option value="">{{ isBookingRestoreMode ? '— เลือกเวลาว่าง —' : '— คงเวลาเดิม —' }}</option>
               <option v-if="bookingEditDayClosed" value="" disabled>วันนี้ไม่รับคิว</option>
@@ -9009,6 +9101,50 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               </option>
             </select>
           </label>
+
+          <template v-if="!isBookingRestoreMode">
+            <div v-if="canChooseBookingShorten" class="booking-edit-field">
+              <label class="booking-edit-shorten-toggle">
+                <input
+                  v-model="bookingEditShortenOn"
+                  type="checkbox"
+                  :disabled="bookingEditLoading"
+                  @change="onBookingShortenToggle"
+                />
+                ย่อเวลาจบ
+              </label>
+              <div v-if="bookingEditShortenOn" class="booking-edit-shorten-row">
+                <label>
+                  ชั่วโมง
+                  <select
+                    v-model.number="bookingEditShortenEndH"
+                    class="admin-input"
+                    :disabled="bookingEditLoading"
+                    @change="bookingEditError = ''"
+                  >
+                    <option v-for="hour in bookingEditShortenContext.hours" :key="hour" :value="hour">
+                      {{ String(hour).padStart(2, '0') }}
+                    </option>
+                  </select>
+                </label>
+                <label>
+                  นาที
+                  <input
+                    v-model.number="bookingEditShortenEndM"
+                    type="number"
+                    min="0"
+                    max="59"
+                    step="1"
+                    inputmode="numeric"
+                    class="admin-input"
+                    :disabled="bookingEditLoading"
+                    @input="bookingEditError = ''"
+                  />
+                </label>
+              </div>
+            </div>
+            <p v-if="bookingEditShortenHint" class="muted booking-edit-hint">{{ bookingEditShortenHint }}</p>
+          </template>
 
           <template v-if="!isBookingRestoreMode">
           <label class="booking-edit-field">
@@ -11609,6 +11745,27 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text-secondary);
+}
+
+.booking-edit-shorten-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.booking-edit-shorten-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.booking-edit-shorten-row label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
 }
 
 .booking-edit-hint {
