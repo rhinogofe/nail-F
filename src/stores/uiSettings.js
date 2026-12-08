@@ -77,8 +77,14 @@ export const useUiSettingsStore = defineStore('uiSettings', {
         }
         applyTheme(this.settings, this.loadedForSlug, shopName)
         return this.settings
-      } catch {
-        applyTheme(FALLBACK, '', shopName)
+      } catch (err) {
+        const slug = (typeof localStorage !== 'undefined' ? localStorage.getItem('shopSlug') : '') || ''
+        const code = err?.response?.data?.code
+        // Mark loaded on permanent shop blocks so navigation doesn't retry forever.
+        if (code === 'SHOP_USAGE_EXPIRED' || err?.response?.status === 403) {
+          this.loadedForSlug = slug
+        }
+        applyTheme(FALLBACK, slug, shopName)
         return this.settings
       } finally {
         this.loading = false

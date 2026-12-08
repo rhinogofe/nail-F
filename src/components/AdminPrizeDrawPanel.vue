@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import Swal from 'sweetalert2'
 import api from '../api/axios'
 import { SYMBOLS, slotPrizeName } from '../constants/symbols'
 
@@ -19,6 +20,14 @@ const game = ref(null)
 const prizes = ref([])
 const plays = ref([])
 const form = ref(emptyForm())
+const pastGames = ref([])
+const pastLoading = ref(false)
+const archiveOpen = ref(false)
+const archiveLoading = ref(false)
+const archiveDeleting = ref(false)
+const archiveGame = ref(null)
+const archivePrizes = ref([])
+const archivePlays = ref([])
 
 function emptyForm() {
   const end = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
@@ -44,6 +53,8 @@ const isSlot = computed(() => form.value.kind === 'slot')
 const minPrizes = computed(() => (isLimited.value || isLottery.value ? 1 : 2))
 const liveKind = computed(() => KIND_LABEL[game.value?.kind] || game.value?.kind || '')
 const playsAsTable = computed(() => plays.value.length > 20)
+const archivePlaysAsTable = computed(() => archivePlays.value.length > 20)
+const STATUS_LABEL = { active: 'กำลังเปิด', ended: 'สิ้นสุดแล้ว', cancelled: 'ยกเลิกแล้ว' }
 
 function stockPct(item) {
   const total = Number(item.quantity) || 0
@@ -88,6 +99,21 @@ function setKind(kind) {
   }
 }
 
+async function loadPastGames() {
+  if (!props.active) return
+  pastLoading.value = true
+  try {
+    const { data } = await api.get('/api/admin/prizes/games/history')
+    pastGames.value = data?.games || []
+  } catch (err) {
+    if (!errorMessage.value) {
+      errorMessage.value = err?.response?.data?.error || 'โหลดประวัติเกมเก่าไม่สำเร็จ'
+    }
+  } finally {
+    pastLoading.value = false
+  }
+}
+
 async function loadCurrent() {
   if (!props.active) return
   loading.value = true
@@ -98,10 +124,68 @@ async function loadCurrent() {
     prizes.value = data?.prizes || []
     plays.value = data?.plays || []
     if (game.value?.status !== 'active') editing.value = false
+    await loadPastGames()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'โหลดเกมไม่สำเร็จ'
   } finally {
     loading.value = false
+  }
+}
+
+async function openArchive(item) {
+  if (!item?.id || archiveLoading.value) return
+  archiveLoading.value = true
+  errorMessage.value = ''
+  try {
+    const { data } = await api.get(`/api/admin/prizes/games/${item.id}`)
+    archiveGame.value = data?.game || null
+    archivePrizes.value = data?.prizes || []
+    archivePlays.value = data?.plays || []
+    archiveOpen.value = true
+  } catch (err) {
+    errorMessage.value = err?.response?.data?.error || 'โหลดรายละเอียดเกมไม่สำเร็จ'
+  } finally {
+    archiveLoading.value = false
+  }
+}
+
+function closeArchive() {
+  archiveOpen.value = false
+  archiveGame.value = null
+  archivePrizes.value = []
+  archivePlays.value = []
+}
+
+async function deleteArchiveGame() {
+  if (!archiveGame.value || archiveDeleting.value) return
+  if (archiveGame.value.status === 'active') {
+    errorMessage.value = 'เกมที่ยังเปิดอยู่ ยกเลิกก่อนแล้วค่อยลบประวัติ'
+    return
+  }
+  const kind = KIND_LABEL[archiveGame.value.kind] || archiveGame.value.kind
+  const confirmed = await Swal.fire({
+    title: 'ลบประวัติเกมนี้?',
+    text: `จะลบ${kind}และประวัติการเล่นทั้งหมดของรอบนี้ออกจากเซิร์ฟเวอร์`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'ลบประวัติ',
+    cancelButtonText: 'ยกเลิก',
+    confirmButtonColor: '#b42318',
+    customClass: { container: 'swal-over-app-modal' },
+  })
+  if (!confirmed.isConfirmed) return
+  archiveDeleting.value = true
+  errorMessage.value = ''
+  notice.value = ''
+  try {
+    const { data } = await api.delete(`/api/admin/prizes/games/${archiveGame.value.id}`)
+    notice.value = data?.message || 'ลบประวัติเกมแล้ว'
+    closeArchive()
+    await loadPastGames()
+  } catch (err) {
+    errorMessage.value = err?.response?.data?.error || 'ลบประวัติไม่สำเร็จ'
+  } finally {
+    archiveDeleting.value = false
   }
 }
 
@@ -338,7 +422,8 @@ onMounted(() => {
     <p v-if="notice" class="note ok">{{ notice }}</p>
     <p v-if="loading" class="load-line">กำลังโหลด...</p>
 
-    <section v-else-if="game?.status === 'active' && !editing" class="live-game">
+    <template v-else>
+    <section v-if="game?.status === 'active' && !editing" class="live-game">
       <header class="live-head">
         <span class="chip on">กำลังเปิด</span>
         <span class="chip kind">
@@ -460,7 +545,7 @@ onMounted(() => {
 
     <form v-else class="create-form" @submit.prevent="editing ? saveGameEdit() : startGame()">
       <p v-if="editing" class="empty">แก้ไขเกม{{ liveKind }}ที่เปิดอยู่ · เปลี่ยนรูปแบบไม่ได้</p>
-      <p v-else-if="game" class="empty">เกมก่อนหน้า{{ game.status === 'cancelled' ? 'ถูกยกเลิก' : 'สิ้นสุดแล้ว' }} เลือกรูปแบบใหม่ได้</p>
+      <p v-else class="empty">ยังไม่มีเกมเปิดอยู่ เลือกรูปแบบด้านล่าง · ดูรอบเก่าได้ที่ประวัติเกมย้อนหลัง</p>
       <div v-if="!editing" class="kind-picks" role="radiogroup" aria-label="รูปแบบ">
         <button
           v-for="kind in ['wheel', 'egg', 'lottery', 'slot']"
@@ -560,6 +645,132 @@ onMounted(() => {
       </div>
       <p v-if="!isLottery && !isSlot" class="muted">แต้มที่ได้เป็น 0 แปลว่าเป็นของรางวัลที่สาขาจัดให้เอง</p>
     </form>
+
+    <section class="past-block">
+      <div class="block-head">
+        <h4>ประวัติเกมย้อนหลัง</h4>
+        <span v-if="pastGames.length" class="count">{{ pastGames.length }}</span>
+      </div>
+      <p class="muted">ดูรอบที่จบหรือยกเลิกแล้ว · ลบได้เพื่อไม่ให้ข้อมูลรกเซิร์ฟเวอร์</p>
+      <p v-if="pastLoading" class="empty">กำลังโหลดประวัติ...</p>
+      <p v-else-if="!pastGames.length" class="empty">ยังไม่มีเกมเก่า</p>
+      <ul v-else class="past-list">
+        <li v-for="item in pastGames" :key="item.id">
+          <button type="button" class="past-item" :disabled="archiveLoading" @click="openArchive(item)">
+            <span class="past-main">
+              <strong>
+                <i class="ti" :class="KIND_ICON[item.kind]" aria-hidden="true"></i>
+                {{ KIND_LABEL[item.kind] || item.kind }}
+              </strong>
+              <span class="chip">{{ STATUS_LABEL[item.status] || item.status }}</span>
+            </span>
+            <span class="past-meta">
+              {{ Number(item.play_count || 0).toLocaleString('th-TH') }} ครั้ง
+              · เปิด {{ formatWhen(item.created_at) }}
+            </span>
+          </button>
+        </li>
+      </ul>
+    </section>
+    </template>
+
+    <Teleport to="body">
+      <div v-if="archiveOpen && archiveGame" class="archive-backdrop" @click.self="closeArchive">
+        <div class="archive-modal" role="dialog" aria-modal="true" aria-labelledby="archive-title">
+          <header class="archive-head">
+            <div>
+              <h3 id="archive-title">
+                <i class="ti" :class="KIND_ICON[archiveGame.kind]" aria-hidden="true"></i>
+                {{ KIND_LABEL[archiveGame.kind] || archiveGame.kind }}
+              </h3>
+              <p class="muted">
+                {{ STATUS_LABEL[archiveGame.status] || archiveGame.status }}
+                · เปิด {{ formatWhen(archiveGame.created_at) }}
+                · สิ้นสุด {{ formatWhen(archiveGame.ends_at) }}
+              </p>
+            </div>
+            <button type="button" class="btn" @click="closeArchive">ปิด</button>
+          </header>
+
+          <ul class="prize-cards archive-prizes">
+            <li v-for="item in archivePrizes" :key="item.id">
+              <div class="prize-top">
+                <strong>{{ item.name }}</strong>
+                <span v-if="Number(item.points_reward) > 0" class="chip">
+                  {{ archiveGame.kind === 'slot' ? `x${item.points_reward}` : `${item.points_reward} แต้ม` }}
+                </span>
+              </div>
+              <p v-if="archiveGame.kind !== 'lottery'" class="muted">โอกาส {{ item.weight }}%</p>
+              <p v-if="archiveGame.kind === 'egg'" class="muted">เหลือ {{ item.quantity_remaining }} จาก {{ item.quantity }}</p>
+              <p v-if="item.winning_number" class="muted">เลขที่ออก {{ item.winning_number }}</p>
+            </li>
+          </ul>
+
+          <section class="block">
+            <div class="block-head">
+              <h4>ประวัติการเล่น</h4>
+              <span v-if="archivePlays.length" class="count">{{ archivePlays.length }}</span>
+            </div>
+            <p v-if="!archivePlays.length" class="empty">ไม่มีผู้เล่นในรอบนี้</p>
+            <div v-else-if="archivePlaysAsTable" class="play-table-wrap">
+              <table class="play-table">
+                <thead>
+                  <tr>
+                    <th>ผู้เล่น</th>
+                    <th v-if="archiveGame.kind === 'lottery'">เลข</th>
+                    <th>ผล</th>
+                    <th>แต้ม</th>
+                    <th>เวลา</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(play, index) in archivePlays" :key="index">
+                    <td>{{ play.user_name || '-' }}</td>
+                    <td v-if="archiveGame.kind === 'lottery'" class="mono">{{ play.ticket_number || '-' }}</td>
+                    <td>
+                      <template v-if="archiveGame.kind === 'lottery'">
+                        <template v-if="play.lottery_result === 'won'">ถูก · {{ play.prize_name }}</template>
+                        <template v-else-if="archiveGame.drawn_at">ไม่ถูก</template>
+                        <template v-else>รอออกผล</template>
+                      </template>
+                      <template v-else>{{ play.prize_name || 'ไม่ได้รางวัล' }}</template>
+                    </td>
+                    <td class="mono">
+                      <template v-if="archiveGame.kind === 'lottery'">
+                        {{ play.lottery_result === 'won' ? `+${Number(play.points_won || 0).toLocaleString('th-TH')}` : '—' }}
+                      </template>
+                      <template v-else>
+                        -{{ Number(play.points_spent || 0).toLocaleString('th-TH') }}
+                        <template v-if="Number(play.points_won) > 0"> / +{{ Number(play.points_won).toLocaleString('th-TH') }}</template>
+                      </template>
+                    </td>
+                    <td class="muted-cell">{{ formatWhen(play.created_at) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <ul v-else class="play-list">
+              <li v-for="(play, index) in archivePlays" :key="index">
+                <strong>{{ play.user_name }}</strong>
+                <span v-if="archiveGame.kind === 'lottery'">
+                  {{ play.ticket_number }}
+                  <template v-if="play.lottery_result === 'won'"> · ถูก {{ play.prize_name }}</template>
+                  <template v-else-if="archiveGame.drawn_at"> · ไม่ถูก</template>
+                  · {{ formatWhen(play.created_at) }}
+                </span>
+                <span v-else>ได้ {{ play.prize_name }} · {{ formatWhen(play.created_at) }}</span>
+              </li>
+            </ul>
+          </section>
+
+          <div class="actions archive-actions">
+            <button type="button" class="btn danger-quiet" :disabled="archiveDeleting" @click="deleteArchiveGame">
+              ลบประวัติเกมนี้
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -772,4 +983,92 @@ onMounted(() => {
 }
 .chance-box p { margin: 0; font-size: 13px; }
 .chance-box.warn { background: color-mix(in srgb, var(--color-error) 12%, white); color: var(--color-error); }
+.past-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+}
+.past-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.past-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.past-item:hover {
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 6%, #fff);
+}
+.past-item:disabled { opacity: .6; cursor: wait; }
+.past-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.past-main strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.past-meta {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+.archive-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 16, 14, 0.45);
+}
+.archive-modal {
+  width: min(720px, 100%);
+  max-height: min(86vh, 900px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid var(--color-border);
+  box-shadow: 0 18px 40px rgba(28, 20, 16, 0.18);
+}
+.archive-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.archive-head h3 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+}
+.archive-prizes { margin-top: 2px; }
+.archive-actions { justify-content: flex-end; }
 </style>

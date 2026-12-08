@@ -103,7 +103,23 @@ router.beforeEach(async (to) => {
         return '/'
       }
     }
-    if (!uiStore.loadedForSlug || uiStore.loadedForSlug !== shopSlug) {
+    // Expired shops block public APIs (403). Skip the fetch so we don't spam
+    // ui-settings during navigation — especially when a logged-in user would
+    // otherwise bounce bookings ↔ login forever.
+    if (shopStore.shop?.usage_expired) {
+      if (auth.token && !auth.user) {
+        await auth.fetchMe().catch(() => null)
+      }
+      const canAdmin = auth.canAccessShopAdmin(shopSlug)
+      if (!canAdmin) {
+        shopStore.error = shopStore.error || 'สาขานี้หมดระยะเวลาใช้งานแล้ว กรุณาติดต่อผู้ดูแลระบบ'
+        // Stay on login/register; never bounce logged-in users back to bookings.
+        if (!to.meta.guest && !to.meta.registerShop) {
+          return shopPath(shopSlug, '/login')
+        }
+        return true
+      }
+    } else if (!uiStore.loadedForSlug || uiStore.loadedForSlug !== shopSlug) {
       await uiStore.fetch(shopStore.shopName).catch(() => null)
     }
 
@@ -130,20 +146,6 @@ router.beforeEach(async (to) => {
       }
       return shopPath(shopSlug, '/bookings')
     }
-
-    if (shopStore.shop?.usage_expired) {
-      const isAdminPath = to.path.endsWith('/admin')
-      if (!isAdminPath) {
-        if (auth.token && !auth.user) {
-          await auth.fetchMe().catch(() => null)
-        }
-        const canAdmin = auth.canAccessShopAdmin(shopSlug)
-        if (!canAdmin && !to.meta.guest && !to.meta.registerShop) {
-          shopStore.error = 'สาขานี้หมดระยะเวลาใช้งานแล้ว กรุณาติดต่อผู้ดูแลระบบ'
-          return shopPath(shopSlug, '/login')
-        }
-      }
-    }
   }
 
   if (auth.token && !auth.user) {
@@ -164,6 +166,10 @@ router.beforeEach(async (to) => {
     return '/'
   }
   if (to.meta.guest && auth.isLoggedIn && !to.meta.registerShop) {
+    // Stay on login when the branch is expired for non-admins (avoids redirect loop).
+    if (shopSlug && shopStore.shop?.usage_expired && !auth.canAccessShopAdmin(shopSlug)) {
+      return true
+    }
     if (shopSlug) return shopPath(shopSlug, '/bookings')
     return '/'
   }

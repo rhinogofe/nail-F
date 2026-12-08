@@ -54,6 +54,11 @@ function loginPath() {
   return `/${shopSlug.value}/login`
 }
 
+function logoutExpired() {
+  auth.logout()
+  router.replace(loginPath())
+}
+
 onMounted(async () => {
   await mountViewportBindings()
 
@@ -128,7 +133,20 @@ async function loginWithPhone() {
           </div>
         </div>
 
-        <p v-if="shopExpired" class="alert-banner error" role="alert">{{ shopExpiryMessage }}</p>
+        <div v-if="shopExpired" class="login-expired" role="alert">
+          <p class="alert-banner error">{{ shopExpiryMessage }}</p>
+          <div class="login-expired-actions">
+            <RouterLink to="/" class="btn primary login-expired-home">กลับไปหน้ารายการร้าน</RouterLink>
+            <button
+              v-if="auth.isLoggedIn"
+              type="button"
+              class="btn login-expired-logout"
+              @click="logoutExpired"
+            >
+              ออกจากระบบ
+            </button>
+          </div>
+        </div>
         <form v-else class="login-form" @submit.prevent="loginWithPhone" @focusin="scrollFieldIntoView">
           <label class="field">
             <i class="ti ti-user field-icon" aria-hidden="true"></i>
@@ -193,6 +211,25 @@ async function loginWithPhone() {
 </template>
 
 <style scoped>
+.login-expired {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.login-expired-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.login-expired-logout {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 28%, transparent);
+  color: var(--color-primary-dark, var(--color-primary));
+}
+
 .login-page {
   /* LINE / in-app browser: อย่า center ใน 100dvh ตายตัว — คีย์บอร์ดเปิดแล้วจะโดนบีบ */
   display: flex;
