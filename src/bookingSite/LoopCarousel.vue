@@ -37,7 +37,8 @@ const n = computed(() => props.items.length)
  * พอหยุดเลื่อนจะกระโดดกลับชุดกลางแบบมองไม่เห็น — ต้องปัดต่อเนื่องเกินครึ่งหนึ่งของสำเนาทั้งหมดถึงจะชนขอบ
  */
 const copies = computed(() => {
-  let c = Math.max(5, Math.ceil(100 / Math.max(1, n.value)))
+  // Fewer clones still loop smoothly; less DOM / background-image work.
+  let c = Math.max(3, Math.ceil(36 / Math.max(1, n.value)))
   if (c % 2 === 0) c++
   return c
 })

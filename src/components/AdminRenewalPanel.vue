@@ -751,7 +751,7 @@ watch(showQrModal, async (open) => {
   qrModalRef.value?.focus()
 })
 
-const RENEWAL_POLL_MS = 30000
+const RENEWAL_POLL_MS = 120000
 let renewalPollTimer = null
 const loadedOnce = ref(false)
 

@@ -1475,7 +1475,7 @@ async function loadAllShops() {
   }
 }
 
-const BRANCH_USAGE_POLL_MS = 30000
+const BRANCH_USAGE_POLL_MS = 120000
 let branchUsagePollTimer = null
 let branchUsageRefreshing = false
 
@@ -6121,7 +6121,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             }}
           </p>
             <p class="muted">จองเมื่อ {{ formatCreatedAt(item.created_at) }}</p>
-            <p v-if="item.total != null && item.total !== ''" class="muted tabular-nums">
+            <p v-if="item.status === 'done'" class="muted tabular-nums">
               ยอด {{ formatBookingTotal(item.total) }}
             </p>
         </div>
@@ -9180,9 +9180,16 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               min="0"
               step="1"
               class="admin-input"
+              :placeholder="bookingEditItem?.status === 'done' ? 'ยอดบริการของคิวที่ทำเสร็จ' : 'ไม่บังคับ'"
               @input="bookingEditError = ''"
             />
           </label>
+          <p
+            v-if="bookingEditItem?.status === 'done'"
+            class="muted booking-edit-hint"
+          >
+            คิวทำเสร็จแล้ว — แก้ยอดแล้วกดบันทึกได้ทันที
+          </p>
 
           <div class="booking-edit-services">
             <p class="booking-edit-label">บริการ</p>

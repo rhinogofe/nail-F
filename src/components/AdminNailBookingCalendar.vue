@@ -156,6 +156,28 @@ function timeLabel(item) {
   return parts.end ? `${parts.start}–${parts.end}` : parts.start
 }
 
+function formatCreatedAt(value) {
+  if (!value) return '-'
+  const dt = new Date(value)
+  if (Number.isNaN(dt.getTime())) return '-'
+  return dt.toLocaleString('th-TH', {
+    timeZone: 'Asia/Bangkok',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
+function formatBookingTotal(value) {
+  if (value == null || value === '') return '-'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '-'
+  return `${n.toLocaleString('th-TH')} บาท`
+}
+
 /** แยกเวลาเริ่ม/จบ — บนมือถือขึ้นคนละบรรทัดจะไม่โดนตัด */
 function timeParts(item) {
   const sh = Number(item.start_hour)
@@ -257,10 +279,16 @@ function measureBoard() {
   const availH = Math.max(180, el.clientHeight - headH)
   const nHours = Math.max(1, hours.value.length)
   const narrow = typeof window !== 'undefined' && window.innerWidth < 720
-  // มือถือใช้ความสูงแถวเท่าคอม เลื่อนลงได้ — อย่าบีบช่องให้เตี้ย
-  rowH.value = narrow
-    ? CAL_ROW_H
-    : Math.max(26, Math.min(52, Math.floor(availH / nHours)))
+  const portrait =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(orientation: portrait)').matches || window.innerHeight >= window.innerWidth)
+  // มือถือแนวตั้ง: บีบความสูงแถวเวลาให้พอดีจอ ไม่ต้องเลื่อนขึ้นลง
+  // แนวนอน/แท็บเล็ต/เดสก์ท็อป: ยืดแถวให้เต็มพื้นที่ตาราง
+  if (narrow && portrait) {
+    rowH.value = Math.max(20, Math.min(CAL_ROW_H, Math.floor(availH / nHours)))
+  } else {
+    rowH.value = Math.max(26, Math.min(52, Math.floor(availH / nHours)))
+  }
   const cols = measureCalendarColumns({
     viewportW: el.clientWidth,
     nDays: dates.value.length,
@@ -1644,6 +1672,7 @@ onMounted(async () => {
     resizeObserver.observe(scrollRef.value)
   }
   window.addEventListener('resize', measureBoard)
+  window.addEventListener('orientationchange', measureBoard)
   measureBoard()
 })
 
@@ -1652,6 +1681,7 @@ onBeforeUnmount(() => {
   resizeObserver?.disconnect?.()
   resizeObserver = null
   window.removeEventListener('resize', measureBoard)
+  window.removeEventListener('orientationchange', measureBoard)
 })
 
 defineExpose({ reload: load, closeDrawer })
@@ -1925,8 +1955,10 @@ defineExpose({ reload: load, closeDrawer })
                 <dl>
                   <div v-if="membershipPayLabel(detail)"><dt>ชำระ</dt><dd>{{ membershipPayLabel(detail) }}</dd></div>
                   <div><dt>สถานะ</dt><dd>{{ bookingStatusLabel(detail.status) }}</dd></div>
-                  <div><dt>เวลา</dt><dd>{{ timeLabel(detail) }}</dd></div>
+                  <div><dt>เวลาคิว</dt><dd>{{ timeLabel(detail) }}</dd></div>
+                  <div><dt>จองเมื่อ</dt><dd>{{ formatCreatedAt(detail.created_at) }}</dd></div>
                   <div><dt>วันที่</dt><dd>{{ detail.day }}</dd></div>
+                  <div v-if="detail.status === 'done'"><dt>ยอด</dt><dd class="tabular-nums">{{ formatBookingTotal(detail.total) }}</dd></div>
                   <div><dt>ช่าง</dt><dd>{{ detail.staff_name || '-' }}</dd></div>
                   <div v-if="detail.user_phone"><dt>โทร</dt><dd>{{ detail.user_phone }}</dd></div>
                   <div v-if="detail.nail_options?.length">
@@ -2151,9 +2183,9 @@ defineExpose({ reload: load, closeDrawer })
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  /* เต็มความสูงจอลบแถบแอดมินด้านบน — ตารางยืด/หดเอง */
-  min-height: min(720px, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
-  height: calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px));
+  /* เต็มความสูงจอลบแถบแอดมินด้านบน — มือถือ/ไอแพด/เดสก์ท็อปยืดตามจอ */
+  min-height: min(640px, calc(100dvh - 10.5rem - env(safe-area-inset-bottom, 0px)));
+  height: calc(100dvh - 10.5rem - env(safe-area-inset-bottom, 0px));
   max-height: calc(100dvh - 9.5rem - env(safe-area-inset-bottom, 0px));
 }
 .cal-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: end; flex: none; }
@@ -2584,11 +2616,19 @@ defineExpose({ reload: load, closeDrawer })
   .drawer-enter-active .drawer, .drawer-leave-active .drawer { transition: none; }
 }
 
+@media (max-width: 1024px) {
+  .pms-cal {
+    height: calc(100dvh - 10rem - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 9rem - env(safe-area-inset-bottom, 0px));
+    min-height: 420px;
+  }
+}
+
 @media (max-width: 720px) {
   .pms-cal {
-    height: calc(100dvh - 10.5rem - env(safe-area-inset-bottom, 0px));
-    max-height: calc(100dvh - 9rem - env(safe-area-inset-bottom, 0px));
-    min-height: 360px;
+    height: calc(100dvh - 9.5rem - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 8.5rem - env(safe-area-inset-bottom, 0px));
+    min-height: 320px;
     gap: 6px;
   }
   .cal-toolbar {
@@ -2611,6 +2651,27 @@ defineExpose({ reload: load, closeDrawer })
   }
   .drawer {
     width: 100%;
+  }
+  .time-label {
+    padding: 2px 4px 0;
+  }
+  .time-label b {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .pms-cal {
+    /* เผื่อแถบเครื่องมือสั้นลง เพื่อให้แถวเวลาพอดีแนวตั้ง */
+    height: calc(100dvh - 9rem - env(safe-area-inset-bottom, 0px));
+    max-height: calc(100dvh - 8rem - env(safe-area-inset-bottom, 0px));
+  }
+  .cal-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .cal-legend {
+    display: none;
   }
 }
 </style>

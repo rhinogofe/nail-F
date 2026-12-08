@@ -9,8 +9,8 @@ import {
   isPushOptInSaved,
 } from '../utils/pushNotifications'
 
-const POLL_MS = 30000
-const POLL_MS_PUSH = 90000
+const POLL_MS = 60000
+const POLL_MS_PUSH = 180000
 
 function getPollIntervalMs() {
   return isPushOptInSaved() && getStoredFcmToken() ? POLL_MS_PUSH : POLL_MS

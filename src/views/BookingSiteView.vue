@@ -42,6 +42,17 @@ const slideCopyStyle = computed(() => {
 const bg = u => (u ? { background: `url("${img(u)}") center/cover` } : null)
 const showImg = o => o?.showImage !== false
 const itemBg = o => (showImg(o) && o?.image ? bg(o.image) : null)
+/** Load current + neighbors only so hero slides do not all fetch at once. */
+function heroSlideStyle(index, slide) {
+  const total = c.value?.hero?.length || 0
+  if (!total) return null
+  const dist = Math.min(
+    (index - cur.value + total) % total,
+    (cur.value - index + total) % total,
+  )
+  if (dist > 1) return null
+  return itemBg(slide)
+}
 const promoBoxStyle = p => {
   const s = { ...itemBg(p) }
   const t = (p?.titleColor || '').trim()
@@ -171,7 +182,7 @@ onUnmounted(() => {
         >{{ n.label }}</a>
       </nav>
 
-      <div v-for="(s, i) in c.hero" :key="i" class="slide" :class="['g' + (i % 4), { on: i === cur }]" :style="itemBg(s)"></div>
+      <div v-for="(s, i) in c.hero" :key="i" class="slide" :class="['g' + (i % 4), { on: i === cur }]" :style="heroSlideStyle(i, s)"></div>
 
       <div class="copy" :style="slideCopyStyle">
         <h1>{{ h.title }}</h1>

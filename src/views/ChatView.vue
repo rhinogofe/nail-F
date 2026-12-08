@@ -48,8 +48,13 @@ const deletingMessageId = ref(null)
 const conversationSearch = ref('')
 const sidebarOpen = ref(true)
 const isMobile = ref(false)
+const CHAT_POLL_MS = 30_000
+const CHAT_FULL_SYNC_MS = 5 * 60_000
 let pollTimer = null
 let mobileMq = null
+let lastFullSyncAt = 0
+let lastNotifCursor = ''
+let chatRefreshInFlight = false
 
 const filteredConversations = computed(() => {
   const q = conversationSearch.value.trim().toLowerCase()
@@ -334,9 +339,31 @@ function closeSidebarAfterSelect() {
   sidebarOpen.value = false
 }
 
-async function loadCustomerMessages() {
-  const { data } = await api.get('/api/chat/messages')
-  messages.value = data || []
+function lastMessageCursor() {
+  return messages.value.at(-1)?.created_at || ''
+}
+
+function mergeIncomingMessages(incoming) {
+  if (!incoming?.length) return false
+  const byId = new Map(messages.value.map((m) => [m.id, m]))
+  let added = false
+  for (const row of incoming) {
+    if (!row?.id || byId.has(row.id)) continue
+    byId.set(row.id, row)
+    added = true
+  }
+  if (!added) return false
+  messages.value = [...byId.values()].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+  )
+  return true
+}
+
+async function loadCustomerMessages({ after = '' } = {}) {
+  const params = after ? { after } : undefined
+  const { data } = await api.get('/api/chat/messages', { params })
+  if (after) mergeIncomingMessages(data || [])
+  else messages.value = data || []
 }
 
 async function loadConversations() {
@@ -363,17 +390,19 @@ async function loadConversations() {
   }
 }
 
-async function loadAdminMessages(userId, silent = false) {
+async function loadAdminMessages(userId, silent = false, { after = '', refreshConversations = false } = {}) {
   if (!userId) return
   if (!silent) loading.value = true
   errorMessage.value = ''
   try {
-    const { data } = await api.get(`/api/admin/chat/conversations/${userId}/messages`)
-    activeUser.value = data.user
-    messages.value = data.messages || []
+    const params = after ? { after } : undefined
+    const { data } = await api.get(`/api/admin/chat/conversations/${userId}/messages`, { params })
+    if (data?.user) activeUser.value = data.user
+    if (after) mergeIncomingMessages(data?.messages || [])
+    else messages.value = data?.messages || []
     selectedUserId.value = userId
     if (!silent) loading.value = false
-    await loadConversations()
+    if (refreshConversations) await loadConversations()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'โหลดข้อความไม่สำเร็จ'
   } finally {
@@ -382,23 +411,66 @@ async function loadAdminMessages(userId, silent = false) {
   }
 }
 
-async function refreshChat(silent = false) {
+async function refreshChat(silent = false, { forceFull = false } = {}) {
+  if (chatRefreshInFlight) return
+  if (silent && typeof document !== 'undefined' && document.hidden) return
+  chatRefreshInFlight = true
   if (!silent) loading.value = true
   errorMessage.value = ''
   try {
+    const now = Date.now()
+    const needFull = forceFull
+      || !lastFullSyncAt
+      || now - lastFullSyncAt >= CHAT_FULL_SYNC_MS
+      || (!isAdminMode.value && !messages.value.length)
+      || (isAdminMode.value && selectedUserId.value && !messages.value.length)
+
     if (isAdminMode.value) {
-      await loadConversations()
-      if (selectedUserId.value) {
-        await loadAdminMessages(selectedUserId.value, true)
-      } else {
-        messages.value = []
+      if (needFull) {
+        await loadConversations()
+        if (selectedUserId.value) {
+          await loadAdminMessages(selectedUserId.value, true)
+        } else {
+          messages.value = []
+        }
+        lastFullSyncAt = now
+        lastNotifCursor = conversations.value.reduce((latest, row) => {
+          const at = row?.last_message_at || ''
+          return at > latest ? at : latest
+        }, lastNotifCursor)
+        return
       }
-    } else {
-      await loadCustomerMessages()
+
+      // Without a cursor, /notifications returns the oldest rows — skip until synced.
+      if (!lastNotifCursor) {
+        lastNotifCursor = new Date().toISOString()
+        return
+      }
+      const { data: notifs } = await api.get('/api/admin/chat/notifications', {
+        params: { after: lastNotifCursor },
+      })
+      if (notifs?.length) {
+        lastNotifCursor = notifs.at(-1)?.created_at || lastNotifCursor
+        await loadConversations()
+        if (selectedUserId.value) {
+          await loadAdminMessages(selectedUserId.value, true, {
+            after: lastMessageCursor(),
+          })
+        }
+      }
+      return
     }
+
+    if (needFull) {
+      await loadCustomerMessages()
+      lastFullSyncAt = now
+      return
+    }
+    await loadCustomerMessages({ after: lastMessageCursor() })
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'โหลดข้อความไม่สำเร็จ'
   } finally {
+    chatRefreshInFlight = false
     if (!silent) loading.value = false
     if (!silent && (!isAdminMode.value || selectedUserId.value)) {
       scrollToBottom({ force: true })
@@ -410,14 +482,14 @@ async function selectConversation(conv) {
   if (!conv?.id) return
   closeSidebarAfterSelect()
   resetScrollState()
-  await loadAdminMessages(conv.id)
+  await loadAdminMessages(conv.id, false, { refreshConversations: true })
 }
 
 async function openCustomerChat(userId) {
   if (!userId) return
   closeSidebarAfterSelect()
   resetScrollState()
-  await loadAdminMessages(String(userId))
+  await loadAdminMessages(String(userId), false, { refreshConversations: true })
 }
 
 async function sendMessage() {
@@ -445,7 +517,19 @@ const composeBusy = computed(() => sending.value || uploading.value)
 
 function startPolling() {
   if (pollTimer) clearInterval(pollTimer)
-  pollTimer = setInterval(() => refreshChat(true), 15000)
+  pollTimer = setInterval(() => {
+    void refreshChat(true)
+  }, CHAT_POLL_MS)
+}
+
+function onChatVisibilityChange() {
+  if (document.hidden) {
+    if (pollTimer) clearInterval(pollTimer)
+    pollTimer = null
+    return
+  }
+  void refreshChat(true)
+  startPolling()
 }
 
 function syncSidebarForViewport() {
@@ -479,6 +563,7 @@ onMounted(async () => {
   onViewportChange()
   mobileMq.addEventListener('change', onViewportChange)
   window.addEventListener(FCM_PUSH_RECEIVED_EVENT, onFcmPushReceived)
+  document.addEventListener('visibilitychange', onChatVisibilityChange)
 
   if (!isAdminMode.value) {
     void repairPushRegistration({ force: true })
@@ -489,19 +574,21 @@ onMounted(async () => {
     sidebarOpen.value = !userId
     if (userId) {
       await loadConversations()
-      await loadAdminMessages(String(userId))
+      await loadAdminMessages(String(userId), false, { refreshConversations: true })
+      lastFullSyncAt = Date.now()
       closeSidebarAfterSelect()
     } else {
-      await refreshChat()
+      await refreshChat(false, { forceFull: true })
     }
   } else {
-    await refreshChat()
+    await refreshChat(false, { forceFull: true })
   }
   startPolling()
 })
 
 onUnmounted(() => {
   window.removeEventListener(FCM_PUSH_RECEIVED_EVENT, onFcmPushReceived)
+  document.removeEventListener('visibilitychange', onChatVisibilityChange)
   if (pollTimer) clearInterval(pollTimer)
   scrollCleanup?.()
   const el = messagesRef.value
@@ -544,7 +631,7 @@ watch(
     if (isAdminMode.value && userId) {
       closeSidebarAfterSelect()
       resetScrollState()
-      await loadAdminMessages(String(userId))
+      await loadAdminMessages(String(userId), false, { refreshConversations: true })
     }
   }
 )

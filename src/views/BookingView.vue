@@ -194,10 +194,13 @@ const categoryStripDragState = ref({
   targetCategoryId: null,
   pointerId: null,
 })
-const POLL_INTERVAL_MS = 45_000
+/** Fallback only — live updates come from SSE; keep this light and infrequent. */
+const POLL_INTERVAL_MS = 120_000
+const SETTINGS_REALTIME_TYPES = new Set(['settings', 'options', 'schedule'])
 let pollTimer = null
 let stripResizeTimer = null
 let submitInFlight = false
+let realtimeRefreshInFlight = false
 
 const weekdayNames = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส']
 const thMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม']
@@ -729,25 +732,37 @@ async function refreshSlotData() {
   }
 }
 
-async function pollCurrentDate() {
+async function pollCurrentDateLight() {
   if (document.hidden || busy.value) return
-  const layoutRefreshed = await syncBookingSettings()
-  if (!layoutRefreshed) {
+  await Promise.all([
+    refreshSlotData(),
+    refreshDayHours(),
+  ])
+}
+
+async function handleBookingRealtime(event) {
+  if (document.hidden || busy.value || realtimeRefreshInFlight) return
+  realtimeRefreshInFlight = true
+  try {
+    const type = event?.type || 'updated'
+    if (SETTINGS_REALTIME_TYPES.has(type)) {
+      await syncBookingSettings({ refreshLayout: true })
+      return
+    }
     await Promise.all([
       refreshSlotData(),
-      bookingStore.fetchNailOptions(selectedDate.value).catch(() => null),
-      bookingStore.fetchAllNailOptions().catch(() => null),
       refreshDayHours(),
-      refreshBlocksAndEnsureSelection(false),
     ])
+  } finally {
+    realtimeRefreshInFlight = false
   }
 }
 
 useShopRealtime({
   enabled: true,
   shopSlug,
-  onChange: () => {
-    void pollCurrentDate()
+  onChange: (event) => {
+    void handleBookingRealtime(event)
   },
 })
 
@@ -1172,7 +1187,7 @@ onMounted(() => {
   scrollPageToTop()
   window.addEventListener('resize', scheduleStripMeasure)
   document.addEventListener('visibilitychange', onVisibilityChange)
-  pollTimer = setInterval(pollCurrentDate, POLL_INTERVAL_MS)
+  pollTimer = setInterval(pollCurrentDateLight, POLL_INTERVAL_MS)
   void bootstrapBookingPage()
 })
 

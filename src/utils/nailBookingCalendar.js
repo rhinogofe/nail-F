@@ -5,17 +5,20 @@ export const CAL_DAY_W = 128
 export const CAL_ROOM_W = 72
 export const CAL_ROOM_W_NARROW = 64
 
-/** Day columns keep desktop width on a phone; extra days scroll sideways. */
+/**
+ * Stretch day columns to fill the board when they fit (phone / iPad / desktop).
+ * Extra days still scroll sideways with a readable minimum width.
+ */
 export function measureCalendarColumns({ viewportW, nDays, narrow }) {
   const roomW = narrow ? CAL_ROOM_W_NARROW : CAL_ROOM_W
   const inner = Math.max(160, Math.max(0, Number(viewportW) || 0) - roomW)
   const days = Math.max(1, Number(nDays) || 1)
-  if (narrow) return { dayW: CAL_DAY_W, roomW }
-  const minDay = 96
+  const minDay = narrow ? 88 : 96
   if (days * minDay <= inner) {
     return { dayW: Math.max(minDay, Math.floor(inner / days)), roomW }
   }
-  const visible = Math.max(4, Math.floor(inner / CAL_DAY_W))
+  const target = narrow ? Math.min(CAL_DAY_W, Math.max(minDay, Math.floor(inner / Math.min(days, 3)))) : CAL_DAY_W
+  const visible = Math.max(narrow ? 2 : 4, Math.floor(inner / target))
   return {
     dayW: Math.max(minDay, Math.floor(inner / Math.min(days, visible))),
     roomW,

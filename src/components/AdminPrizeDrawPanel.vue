@@ -12,6 +12,7 @@ const KIND_ICON = { wheel: 'ti-circle-dashed', egg: 'ti-egg', lottery: 'ti-ticke
 
 const loading = ref(false)
 const saving = ref(false)
+const editing = ref(false)
 const errorMessage = ref('')
 const notice = ref('')
 const game = ref(null)
@@ -42,6 +43,7 @@ const isLottery = computed(() => form.value.kind === 'lottery')
 const isSlot = computed(() => form.value.kind === 'slot')
 const minPrizes = computed(() => (isLimited.value || isLottery.value ? 1 : 2))
 const liveKind = computed(() => KIND_LABEL[game.value?.kind] || game.value?.kind || '')
+const playsAsTable = computed(() => plays.value.length > 20)
 
 function stockPct(item) {
   const total = Number(item.quantity) || 0
@@ -95,6 +97,7 @@ async function loadCurrent() {
     game.value = data?.game || null
     prizes.value = data?.prizes || []
     plays.value = data?.plays || []
+    if (game.value?.status !== 'active') editing.value = false
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'โหลดเกมไม่สำเร็จ'
   } finally {
@@ -129,25 +132,24 @@ async function drawGame(prize, fromCustomers) {
   }
 }
 
-async function startGame() {
-  if (saving.value) return
+function validateFormBeforeSave() {
   if (!isSlot.value && !isLottery.value && isLimited.value && chanceTotal.value > 100) {
     errorMessage.value = `โอกาสออกรวมกันต้องไม่เกิน 100% ตอนนี้ได้ ${chanceTotal.value}%`
-    return
+    return false
   }
   if (!isSlot.value && !isLottery.value && !isLimited.value && chanceTotal.value !== 100) {
     errorMessage.value = `โอกาสออกรวมกันต้องได้ 100% ตอนนี้ได้ ${chanceTotal.value}%`
-    return
+    return false
   }
   if (isSlot.value) {
     if (chanceTotal.value !== 100) {
       errorMessage.value = `โอกาสออกรวมกันต้องได้ 100% ตอนนี้ได้ ${chanceTotal.value}%`
-      return
+      return false
     }
     const playCost = Math.round(Number(form.value.play_cost))
     if (!Number.isInteger(playCost) || playCost < 1) {
       errorMessage.value = 'กำหนดแต้มขั้นต่ำอย่างน้อย 1'
-      return
+      return false
     }
     const next = slotPrizesFromDefaults().map((item, index) => ({
       ...item,
@@ -156,11 +158,11 @@ async function startGame() {
     }))
     if (next.some((item) => !Number.isInteger(item.weight) || item.weight < 1 || item.weight > 100)) {
       errorMessage.value = 'โอกาสออกต้องเป็น 1 ถึง 100 ทุกสัญลักษณ์'
-      return
+      return false
     }
     if (next.some((item) => !Number.isInteger(item.points_reward) || item.points_reward < 1)) {
       errorMessage.value = 'ใส่ตัวคูณอย่างน้อย 1 ทุกสัญลักษณ์'
-      return
+      return false
     }
     form.value.prizes = next
   }
@@ -172,10 +174,60 @@ async function startGame() {
     }))
     if (!next.length || next.some((item) => !Number.isInteger(item.points_reward) || item.points_reward < 1)) {
       errorMessage.value = 'ใส่แต้มรางวัลอย่างน้อย 1 ทุกรางวัล'
-      return
+      return false
     }
     form.value.prizes = next
   }
+  return true
+}
+
+function prizePayload() {
+  return form.value.prizes.map((item) => ({
+    name: item.name,
+    weight: Number(item.weight),
+    quantity: isLimited.value ? Number(item.quantity) : null,
+    points_reward: Number(item.points_reward || 0),
+  }))
+}
+
+function beginEdit() {
+  if (!game.value || game.value.status !== 'active') return
+  const end = new Date(game.value.ends_at)
+  const local = Number.isNaN(end.getTime())
+    ? emptyForm().ends_at
+    : new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  form.value = {
+    kind: game.value.kind,
+    play_cost: Number(game.value.play_cost) || 10,
+    ends_at: local,
+    prizes: (prizes.value || []).map((item) => ({
+      name: item.name,
+      weight: Number(item.weight) || 1,
+      quantity: item.quantity == null ? 1 : Number(item.quantity),
+      points_reward: Number(item.points_reward) || 0,
+    })),
+  }
+  if (game.value.kind === 'slot' && form.value.prizes.length !== SYMBOLS.length) {
+    form.value.prizes = slotPrizesFromDefaults().map((item, index) => ({
+      ...item,
+      weight: Number(prizes.value[index]?.weight) || item.weight,
+      points_reward: Number(prizes.value[index]?.points_reward) || item.points_reward,
+    }))
+  }
+  editing.value = true
+  errorMessage.value = ''
+  notice.value = ''
+}
+
+function cancelEdit() {
+  editing.value = false
+  form.value = emptyForm()
+  errorMessage.value = ''
+}
+
+async function startGame() {
+  if (saving.value) return
+  if (!validateFormBeforeSave()) return
   saving.value = true
   errorMessage.value = ''
   notice.value = ''
@@ -184,18 +236,38 @@ async function startGame() {
       kind: form.value.kind,
       play_cost: Number(form.value.play_cost),
       ends_at: new Date(form.value.ends_at).toISOString(),
-      prizes: form.value.prizes.map((item) => ({
-        name: item.name,
-        weight: Number(item.weight),
-        quantity: isLimited.value ? Number(item.quantity) : null,
-        points_reward: Number(item.points_reward || 0),
-      })),
+      prizes: prizePayload(),
     })
     notice.value = 'เปิดเกมแล้ว'
     form.value = emptyForm()
+    editing.value = false
     await loadCurrent()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'เปิดเกมไม่สำเร็จ'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function saveGameEdit() {
+  if (!game.value || saving.value) return
+  if (!validateFormBeforeSave()) return
+  saving.value = true
+  errorMessage.value = ''
+  notice.value = ''
+  try {
+    const { data } = await api.patch(`/api/admin/prizes/games/${game.value.id}`, {
+      kind: game.value.kind,
+      play_cost: Number(form.value.play_cost),
+      ends_at: new Date(form.value.ends_at).toISOString(),
+      prizes: prizePayload(),
+    })
+    notice.value = data?.message || 'บันทึกการแก้ไขแล้ว'
+    editing.value = false
+    form.value = emptyForm()
+    await loadCurrent()
+  } catch (err) {
+    errorMessage.value = err?.response?.data?.error || 'บันทึกไม่สำเร็จ'
   } finally {
     saving.value = false
   }
@@ -209,6 +281,8 @@ async function cancelGame() {
   try {
     const { data } = await api.post(`/api/admin/prizes/games/${game.value.id}/cancel`)
     notice.value = data?.message || 'ยกเลิกเกมแล้ว'
+    editing.value = false
+    form.value = emptyForm()
     await loadCurrent()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'ยกเลิกไม่สำเร็จ'
@@ -264,7 +338,7 @@ onMounted(() => {
     <p v-if="notice" class="note ok">{{ notice }}</p>
     <p v-if="loading" class="load-line">กำลังโหลด...</p>
 
-    <section v-else-if="game?.status === 'active'" class="live-game">
+    <section v-else-if="game?.status === 'active' && !editing" class="live-game">
       <header class="live-head">
         <span class="chip on">กำลังเปิด</span>
         <span class="chip kind">
@@ -321,32 +395,73 @@ onMounted(() => {
       </div>
 
       <div class="actions">
+        <button type="button" class="btn" :disabled="saving || Boolean(game.drawn_at)" @click="beginEdit">แก้ไข</button>
         <button type="button" class="btn danger-quiet" :disabled="saving" @click="cancelGame">ยกเลิกเกมนี้</button>
       </div>
 
-      <section v-if="game.kind !== 'slot'" class="block">
+      <section class="block">
         <div class="block-head">
-          <h4>{{ game.kind === 'lottery' ? 'ใบลอตเตอรี่' : 'ผู้ที่เล่นล่าสุด' }}</h4>
+          <h4>{{ game.kind === 'lottery' ? 'ใบลอตเตอรี่' : 'ประวัติการเล่น' }}</h4>
           <span v-if="plays.length" class="count">{{ plays.length }}</span>
         </div>
         <p v-if="!plays.length" class="empty">ยังไม่มีคนเล่น</p>
+        <div v-else-if="playsAsTable" class="play-table-wrap">
+          <table class="play-table">
+            <thead>
+              <tr>
+                <th>ผู้เล่น</th>
+                <th v-if="game.kind === 'lottery'">เลข</th>
+                <th>ผล</th>
+                <th>แต้ม</th>
+                <th>เวลา</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(play, index) in plays" :key="index">
+                <td>{{ play.user_name || '-' }}</td>
+                <td v-if="game.kind === 'lottery'" class="mono">{{ play.ticket_number || '-' }}</td>
+                <td>
+                  <template v-if="game.kind === 'lottery'">
+                    <template v-if="play.lottery_result === 'won'">ถูก · {{ play.prize_name }}</template>
+                    <template v-else-if="game.drawn_at">ไม่ถูก</template>
+                    <template v-else>รอออกผล</template>
+                  </template>
+                  <template v-else>{{ play.prize_name || 'ไม่ได้รางวัล' }}</template>
+                </td>
+                <td class="mono">
+                  <template v-if="game.kind === 'lottery'">
+                    {{ play.lottery_result === 'won' ? `+${Number(play.points_won || 0).toLocaleString('th-TH')}` : '—' }}
+                  </template>
+                  <template v-else>
+                    -{{ Number(play.points_spent || 0).toLocaleString('th-TH') }}
+                    <template v-if="Number(play.points_won) > 0"> / +{{ Number(play.points_won).toLocaleString('th-TH') }}</template>
+                  </template>
+                </td>
+                <td class="muted-cell">{{ formatWhen(play.created_at) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
         <ul v-else class="play-list">
           <li v-for="(play, index) in plays" :key="index">
             <strong>{{ play.user_name }}</strong>
             <span v-if="game.kind === 'lottery'">
               {{ play.ticket_number }}
-              <template v-if="play.lottery_result === 'won'"> · ถูกรางวัล {{ play.prize_name }}</template>
+              <template v-if="play.lottery_result === 'won'"> · ถูก {{ play.prize_name }}</template>
               <template v-else-if="game.drawn_at"> · ไม่ถูก</template>
+              <template v-else> · รอออกผล</template>
+              · {{ formatWhen(play.created_at) }}
             </span>
-            <span v-else>ได้ {{ play.prize_name }}</span>
+            <span v-else>ได้ {{ play.prize_name }} · {{ formatWhen(play.created_at) }}</span>
           </li>
         </ul>
       </section>
     </section>
 
-    <form v-else class="create-form" @submit.prevent="startGame">
-      <p v-if="game" class="empty">เกมก่อนหน้า{{ game.status === 'cancelled' ? 'ถูกยกเลิก' : 'สิ้นสุดแล้ว' }} เลือกรูปแบบใหม่ได้</p>
-      <div class="kind-picks" role="radiogroup" aria-label="รูปแบบ">
+    <form v-else class="create-form" @submit.prevent="editing ? saveGameEdit() : startGame()">
+      <p v-if="editing" class="empty">แก้ไขเกม{{ liveKind }}ที่เปิดอยู่ · เปลี่ยนรูปแบบไม่ได้</p>
+      <p v-else-if="game" class="empty">เกมก่อนหน้า{{ game.status === 'cancelled' ? 'ถูกยกเลิก' : 'สิ้นสุดแล้ว' }} เลือกรูปแบบใหม่ได้</p>
+      <div v-if="!editing" class="kind-picks" role="radiogroup" aria-label="รูปแบบ">
         <button
           v-for="kind in ['wheel', 'egg', 'lottery', 'slot']"
           :key="kind"
@@ -359,6 +474,10 @@ onMounted(() => {
           {{ KIND_LABEL[kind] }}
         </button>
       </div>
+      <p v-else class="chip kind edit-kind">
+        <i class="ti" :class="KIND_ICON[form.kind]" aria-hidden="true"></i>
+        {{ KIND_LABEL[form.kind] }}
+      </p>
       <div class="form-grid">
         <label>
           {{ isSlot ? 'แต้มขั้นต่ำที่ต้องมี (จากการจอง)' : 'แต้มต่อการเล่น' }}
@@ -418,7 +537,10 @@ onMounted(() => {
       </template>
       <div class="actions">
         <button v-if="!isSlot" type="button" class="btn" :disabled="form.prizes.length >= 8" @click="addPrize">เพิ่มรางวัล</button>
-        <button type="submit" class="btn primary" :disabled="saving">เปิดเกม</button>
+        <button v-if="editing" type="button" class="btn" :disabled="saving" @click="cancelEdit">ยกเลิกแก้ไข</button>
+        <button type="submit" class="btn primary" :disabled="saving">
+          {{ editing ? 'บันทึกการแก้ไข' : 'เปิดเกม' }}
+        </button>
       </div>
       <p v-if="isSlot" class="muted">ออกซ้ำ 2 ช่องยังคืนเงินแทง (x1) เสมอ</p>
       <p v-else-if="isLottery" class="muted">เพิ่มได้หลายรางวัล เช่น รางวัลที่ 1 ได้ 100 แต้ม รางวัลที่ 2 ได้ 50 แต้ม เลขที่ถูกของแต่ละรางวัลมากรอกทีหลัง ลูกค้าเห็นแต้มตอนซื้อ</p>
@@ -427,7 +549,8 @@ onMounted(() => {
         <div class="stock-bar" aria-hidden="true">
           <i :style="{ width: `${Math.min(100, chanceTotal)}%` }" />
         </div>
-        <p class="muted">แต่ละครั้งมีโอกาสตามเปอร์เซ็นต์นี้จนกว่าจำนวนรางวัลของชิ้นนั้นจะหมด</p>
+        <p v-if="editing" class="muted">แก้จำนวนได้ แต่ต้องไม่น้อยกว่าที่แจกไปแล้ว · ของที่เหลือจะปรับตามจำนวนใหม่</p>
+        <p v-else class="muted">แต่ละครั้งมีโอกาสตามเปอร์เซ็นต์นี้จนกว่าจำนวนรางวัลของชิ้นนั้นจะหมด</p>
       </div>
       <div v-else class="chance-box" :class="{ warn: chanceTotal !== 100 }">
         <p>รวมโอกาสออก {{ chanceTotal }}% ต้องได้ 100%</p>
@@ -491,6 +614,7 @@ onMounted(() => {
 }
 .chip.on { background: color-mix(in srgb, var(--color-success) 16%, #fff); color: #14633a; }
 .chip.kind { background: color-mix(in srgb, var(--color-primary) 18%, #fff); }
+.edit-kind { align-self: flex-start; height: 34px; padding: 0 12px; font-size: 13px; }
 .prize-cards, .play-list, .draw-list {
   list-style: none;
   margin: 0;
@@ -562,6 +686,46 @@ onMounted(() => {
 }
 .play-list strong { font-size: 14px; }
 .play-list span { color: var(--color-text-secondary); font-size: 13px; text-align: right; }
+.play-table-wrap {
+  max-height: min(420px, 55vh);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface-elevated);
+  -webkit-overflow-scrolling: touch;
+}
+.play-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.play-table th,
+.play-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+}
+.play-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--color-primary) 10%, #fff);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.play-table tbody tr:last-child td { border-bottom: 0; }
+.play-table .mono {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.play-table .muted-cell {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  font-size: 12px;
+}
 .kind-picks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 @media (min-width: 640px) {
   .kind-picks { grid-template-columns: repeat(4, 1fr); }

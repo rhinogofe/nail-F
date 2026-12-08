@@ -40,7 +40,7 @@ const statusLabel = {
   cancelled: 'ยกเลิก',
 }
 
-const SLIP_POLL_MS = 30000
+const SLIP_POLL_MS = 120000
 let pollTimer = null
 const loadedOnce = ref(false)
 

@@ -129,10 +129,17 @@ describe('nailBookingCalendar helpers', () => {
     assert.deepEqual(windows[2], { start_hour: 20, start_minute: 30, end_hour: 21, end_minute: 0 })
   })
 
-  it('phone calendar keeps desktop day width so extra days scroll sideways', () => {
+  it('phone calendar stretches days when few fit the screen', () => {
+    const phoneFew = measureCalendarColumns({ viewportW: 390, nDays: 2, narrow: true })
+    assert.equal(phoneFew.roomW, 64)
+    assert.ok(phoneFew.dayW >= 88)
+    assert.ok(64 + phoneFew.dayW * 2 <= 390)
+  })
+
+  it('phone calendar scrolls sideways when many days overflow', () => {
     const phone = measureCalendarColumns({ viewportW: 390, nDays: 10, narrow: true })
-    assert.equal(phone.dayW, CAL_DAY_W)
     assert.equal(phone.roomW, 64)
+    assert.ok(phone.dayW >= 88)
     assert.ok(64 + phone.dayW * 10 > 390)
   })
 

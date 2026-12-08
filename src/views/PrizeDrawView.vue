@@ -36,7 +36,9 @@ const soldOut = computed(() => {
 })
 const lotteryTickets = computed(() => history.value.filter((item) => item.ticket_number && item.game_id === game.value?.id))
 const canPlay = computed(() => Boolean(game.value) && !soldOut.value && !game.value.drawn_at && points.value >= Number(game.value.play_cost) && !playing.value)
-const recentPlays = computed(() => history.value.filter((item) => !item.ticket_number).slice(0, 8))
+const recentPlays = computed(() => history.value
+  .filter((item) => !item.ticket_number && (!game.value?.id || item.game_id === game.value.id))
+  .slice(0, 8))
 const wheelSlices = computed(() => {
   const list = prizes.value
   if (!list.length) return []
@@ -116,7 +118,8 @@ function rememberPlay(data) {
     points_spent: data.points_spent,
     points_won: data.points_won,
     created_at: new Date().toISOString(),
-  }, ...history.value].slice(0, 8)
+    game_id: game.value?.id,
+  }, ...history.value.filter((item) => !game.value?.id || item.game_id === game.value.id)].slice(0, 8)
 }
 
 function closeWheelResult() {
