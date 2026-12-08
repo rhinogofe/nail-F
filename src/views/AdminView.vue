@@ -404,6 +404,7 @@ function toggleStaffOptionId(id) {
 const serviceMonth = ref(todayYm())
 const selectedServiceDate = ref('')
 const showEveryDayForm = ref(false)
+const showMonthForm = ref(false)
 const serviceWeekdays = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส']
 const serviceThMonths = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม']
 const optionColorPresets = [
@@ -5019,7 +5020,19 @@ function openServiceDay(iso) {
 function closeServiceDay() {
   selectedServiceDate.value = ''
   showEveryDayForm.value = false
+  showMonthForm.value = false
   resetOptionForm()
+}
+
+function monthDateBounds(ym = todayYm()) {
+  const [y, m] = String(ym).split('-').map(Number)
+  if (!y || !m) return { from: '', to: '' }
+  const lastDay = new Date(y, m, 0).getDate()
+  const mm = String(m).padStart(2, '0')
+  return {
+    from: `${y}-${mm}-01`,
+    to: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`,
+  }
 }
 
 function resetOptionForm() {
@@ -5058,6 +5071,7 @@ function resetOptionFormForDay() {
 
 function openEveryDayOptionForm() {
   selectedServiceDate.value = ''
+  showMonthForm.value = false
   showEveryDayForm.value = true
   resetOptionForm()
   message.value = ''
@@ -5067,6 +5081,24 @@ function openEveryDayOptionForm() {
 
 function closeEveryDayForm() {
   showEveryDayForm.value = false
+  resetOptionForm()
+}
+
+function openMonthOptionForm() {
+  selectedServiceDate.value = ''
+  showEveryDayForm.value = false
+  showMonthForm.value = true
+  resetOptionForm()
+  const { from, to } = monthDateBounds(todayYm())
+  optionForm.value.show_from_date = from
+  optionForm.value.show_to_date = to
+  message.value = ''
+  errorMessage.value = ''
+  focusAdminModal('admin-option-add-month-modal', 'input[type="text"]')
+}
+
+function closeMonthForm() {
+  showMonthForm.value = false
   resetOptionForm()
 }
 
@@ -5506,6 +5538,8 @@ async function moveNailOption(item, direction, { date = '', everyday = false } =
 function startEditOption(item) {
   const from = formatDateKey(item.show_from_date)
   const to = formatDateKey(item.show_to_date)
+  showEveryDayForm.value = false
+  showMonthForm.value = false
   optionFormUseColor.value = isValidHexColor(item.color)
   optionForm.value = {
     id: item.id,
@@ -5536,6 +5570,12 @@ async function saveNailOption() {
   if (!isEdit && selectedServiceDate.value) {
     showFrom = selectedServiceDate.value
     showTo = selectedServiceDate.value
+  }
+  if (!isEdit && showMonthForm.value) {
+    if (!showFrom || !showTo) {
+      errorMessage.value = 'กรุณาระบุวันที่เริ่มและวันที่สิ้นสุด'
+      return
+    }
   }
   if (showFrom && showTo && showFrom > showTo) {
     errorMessage.value = 'วันเริ่มแสดงต้องไม่เกินวันสิ้นสุดแสดง'
@@ -5585,6 +5625,7 @@ async function saveNailOption() {
       resetOptionFormForDay()
     } else {
       showEveryDayForm.value = false
+      showMonthForm.value = false
       resetOptionForm()
     }
     await loadNailOptions()
@@ -6464,9 +6505,12 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         <div class="service-everyday-section">
           <div class="service-everyday-head">
             <h4>บริการแสดงทุกวัน</h4>
-            <button type="button" class="btn primary" @click="openEveryDayOptionForm">+ เพิ่มบริการทุกวัน</button>
+            <div class="service-add-actions">
+              <button type="button" class="btn primary" @click="openEveryDayOptionForm">+ เพิ่มบริการทุกวัน</button>
+              <button type="button" class="btn" @click="openMonthOptionForm">+ เพิ่มบริการเฉพาะเดือน</button>
+            </div>
           </div>
-          <p class="muted">บริการที่ไม่ผูกวันที่ จะแสดงให้ลูกค้าเลือกได้ทุกวันในปฏิทินจอง</p>
+          <p class="muted">บริการที่ไม่ผูกวันที่ จะแสดงให้ลูกค้าเลือกได้ทุกวันในปฏิทินจอง · บริการเฉพาะเดือนจะแสดงเฉพาะช่วงวันที่ที่ตั้งไว้</p>
 
           <div v-if="!nailOptionsLoaded" class="state-card">
             <i class="ti ti-loader-2 state-card-icon" aria-hidden="true"></i>
@@ -9557,6 +9601,92 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
     <Teleport to="body">
       <div
+        v-if="showMonthForm && !optionForm.id"
+        class="booking-edit-backdrop"
+        @click.self="closeMonthForm"
+      >
+        <div id="admin-option-add-month-modal" class="booking-edit-modal admin-edit-modal-wide card" role="dialog" aria-modal="true" aria-labelledby="option-add-month-title">
+          <div class="booking-edit-header">
+            <h3 id="option-add-month-title">เพิ่มบริการเฉพาะเดือน</h3>
+            <button type="button" class="booking-edit-close" aria-label="ปิดฟอร์มเพิ่มบริการเฉพาะเดือน" @click="closeMonthForm">×</button>
+          </div>
+          <p class="muted booking-edit-meta">บริการนี้จะแสดงให้ลูกค้าเลือกได้เฉพาะช่วงวันที่ที่ตั้งไว้</p>
+          <div class="admin-form-grid admin-option-grid">
+            <label>
+              วันที่เริ่ม *
+              <input v-model="optionForm.show_from_date" type="date" class="admin-input" required />
+            </label>
+            <label>
+              วันที่สิ้นสุด *
+              <input v-model="optionForm.show_to_date" type="date" class="admin-input" required />
+            </label>
+            <label>
+              ชื่อบริการ *
+              <input v-model="optionForm.option_name" type="text" class="admin-input" placeholder="เช่น ทาสีเจลมือ" />
+            </label>
+            <label>
+              รายละเอียด
+              <input v-model="optionForm.description" type="text" class="admin-input" placeholder="คำอธิบายสั้นๆ" />
+            </label>
+            <label>
+              หมวดหมู่
+              <select v-model="optionForm.category_id" class="admin-input">
+                <option value="">— ไม่ระบุ —</option>
+                <option v-for="cat in activeServiceCategories" :key="`month-cat-${cat.id}`" :value="cat.id">
+                  {{ cat.name }}
+                </option>
+              </select>
+            </label>
+            <label>
+              ราคา (บาท)
+              <input v-model.number="optionForm.price" type="number" min="0" step="1" class="admin-input" />
+            </label>
+            <label>
+              ระยะเวลา (นาที)
+              <input v-model.number="optionForm.duration_min" type="number" min="0" step="1" class="admin-input" />
+            </label>
+            <label class="admin-color-field admin-color-field-full">
+              <span class="admin-color-label-row">
+                สีแสดงในปฏิทิน
+                <AdminSwitch compact v-model="optionFormUseColor" label="ใช้สี" />
+              </span>
+              <template v-if="optionFormUseColor">
+                <div class="color-picker-row">
+                  <input v-model="optionForm.color" type="color" class="admin-color-input" />
+                  <input v-model="optionForm.color" type="text" class="admin-input" maxlength="7" placeholder="#C4847A" />
+                </div>
+                <div class="color-preset-row">
+                  <button
+                    v-for="preset in optionColorPresets"
+                    :key="`month-opt-${preset.value}`"
+                    type="button"
+                    class="color-preset-btn"
+                    :class="{ active: optionForm.color === preset.value }"
+                    :style="{ background: preset.value }"
+                    :title="preset.label"
+                    :aria-label="preset.label"
+                    @click="setOptionColor(preset.value)"
+                  ></button>
+                </div>
+              </template>
+              <p v-else class="muted admin-color-hint">ไม่ใช้สี — วันในปฏิทินจะไม่เปลี่ยนจากบริการนี้</p>
+            </label>
+          </div>
+          <div class="admin-form-row" style="margin-bottom:16px">
+            <AdminSwitch v-model="optionForm.is_active" label="แสดงให้ลูกค้าเลือกจอง" />
+            <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
+          </div>
+          <p v-if="errorMessage" class="alert error" role="alert">{{ errorMessage }}</p>
+          <div class="booking-edit-actions">
+            <button type="button" class="btn" @click="closeMonthForm">ยกเลิก</button>
+            <button type="button" class="btn primary" @click="saveNailOption">เพิ่มบริการ</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
         v-if="locationForm.id"
         class="booking-edit-backdrop"
         @click.self="resetLocationForm"
@@ -11143,6 +11273,13 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .service-everyday-head h4 {
   margin: 0;
   font-size: 15px;
+}
+
+.service-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 .service-day-header {

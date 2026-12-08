@@ -95,8 +95,16 @@ router.beforeEach(async (to) => {
   const shopFeatures = useShopFeaturesStore()
   const shopSlug = to.params.shopSlug
 
+  if (!shopSlug) {
+    // Directory / non-shop routes: drop stale shop payload so the next shop
+    // entry always reloads (avoids carrying usage_expired from a previous branch).
+    shopStore.invalidateActiveShop()
+  }
+
   if (shopSlug) {
-    if (shopStore.slug !== shopSlug || !shopStore.shop) {
+    // Compare the loaded shop object, not just setSlug() — openShop/bookShop
+    // updates slug before navigation while shop may still be the previous branch.
+    if (!shopStore.shop || shopStore.shop.slug !== shopSlug) {
       try {
         await shopStore.loadShop(shopSlug)
       } catch {

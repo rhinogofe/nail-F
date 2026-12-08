@@ -81,12 +81,17 @@ onMounted(async () => {
   }
 })
 
+function normalizeLoginPhone(value) {
+  return String(value || '').replace(/[^\d+]/g, '').trim()
+}
+
 async function loginWithPhone() {
   errorMessage.value = ''
   const payload = {
     name: name.value.trim(),
-    phone: phone.value.trim(),
+    phone: normalizeLoginPhone(phone.value),
   }
+  phone.value = payload.phone
 
   if (!payload.name || !payload.phone) {
     errorMessage.value = 'กรุณากรอกชื่อและเบอร์โทรให้ครบ'
@@ -166,15 +171,14 @@ async function loginWithPhone() {
               type="tel"
               name="tel"
               autocomplete="tel"
-              inputmode="tel"
-              placeholder="เบอร์โทร"
+              inputmode="numeric"
+              maxlength="10"
+              placeholder="เบอร์โทร 10 หลัก"
               aria-label="เบอร์โทร"
             />
           </label>
           <p class="login-hint">
-            {{ inAppBrowser
-              ? 'ชื่อ+เบอร์เดิม = บัญชีเดิม · ต่างกัน = บัญชีใหม่'
-              : 'ชื่อและเบอร์ตรงกับที่เคยใช้ = เข้าบัญชีเดิม · ไม่ตรง = บัญชีใหม่' }}
+            ลูกค้าใหม่ต้องใช้เบอร์ 10 หลัก · บัญชีเดิมใช้รหัสเดิมได้ตามปกติ
           </p>
           <p v-if="errorMessage" class="alert-banner error" role="alert">{{ errorMessage }}</p>
           <button

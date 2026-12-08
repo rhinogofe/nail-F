@@ -75,6 +75,11 @@ export const useShopStore = defineStore('shop', {
         this.loading = false
       }
     },
+    /** Drop cached shop/error without wiping slug (directory leave / shop switch). */
+    invalidateActiveShop() {
+      this.shop = null
+      this.error = ''
+    },
     clear() {
       this.slug = ''
       this.shop = null
