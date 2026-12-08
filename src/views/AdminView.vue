@@ -4520,7 +4520,7 @@ async function saveBookingEdit() {
       bookingEditError.value = choice?.error || 'เวลาที่ย่อไม่ถูกต้อง'
       return
     }
-    const confirmed = await Swal.fire({
+    const confirmed = await adminSwal.fire({
       title: 'ย่อเวลาคิว?',
       text: `${bookingEditCurrentHourLabel.value} → ${choice.label}`,
       icon: 'question',
