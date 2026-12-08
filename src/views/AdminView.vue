@@ -4551,6 +4551,15 @@ async function saveBookingEdit() {
       payload.shorten_end = true
       payload.end_hour = choice.endHour
       payload.end_minute = choice.endMinute
+    } else {
+      // ไม่ย้าย/ย่อเวลา — ส่ง end เดิมไปด้วย กันเซิร์ฟเวอร์คำนวณเวลาใหม่ตอนแค่แก้ยอด
+      const original = bookingEditItem.value
+        ? bookingRowToSlot(bookingEditItem.value, bookingSlotHours.value)
+        : null
+      if (original) {
+        payload.end_hour = original.endHour
+        payload.end_minute = original.endMinute ?? 0
+      }
     }
     const { data } = await api.patch(`/api/admin/bookings/${bookingEditItem.value.id}`, payload)
     message.value = data?.message || 'บันทึกแล้ว'
