@@ -400,6 +400,23 @@ function toggleStaffOptionId(id) {
   if (idx >= 0) staffFormOptionIds.value.splice(idx, 1)
   else staffFormOptionIds.value.push(id)
 }
+
+function isStaffOptionExpired(opt) {
+  const to = formatDateKey(opt?.show_to_date)
+  return Boolean(to && to < todayYmd())
+}
+
+/** บริการให้เลือกผูกช่าง — ตัดที่หมดอายุแล้ว ยกเว้นที่เลือกค้างไว้แล้ว */
+const staffFormOptions = computed(() => {
+  const selected = new Set(staffFormOptionIds.value)
+  return nailOptions.value.filter((opt) => {
+    if (opt.is_required) return false
+    if (selected.has(opt.id)) return true
+    if (opt.is_active === false) return false
+    if (isStaffOptionExpired(opt)) return false
+    return true
+  })
+})
 // ──────────────────────────────────────────────────────────────
 const serviceMonth = ref(todayYm())
 const selectedServiceDate = ref('')
@@ -6657,9 +6674,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <p v-else class="muted admin-color-hint">ไม่ใช้สี — วันในปฏิทินจะไม่เปลี่ยนจากบริการนี้</p>
             </label>
           </div>
-      <div class="admin-form-row">
+      <div class="admin-switch-stack option-flag-stack">
         <AdminSwitch v-model="optionForm.is_active" label="แสดงให้ลูกค้าเลือกจอง" />
-            <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
+        <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
+      </div>
+      <div class="admin-form-row">
         <button class="btn primary admin-action-btn" @click="saveNailOption">
               เพิ่มบริการ
         </button>
@@ -6787,17 +6806,21 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             <p class="muted booking-edit-hint">เลือกอย่างน้อย 1 รายการ ลูกค้าจะเห็นเฉพาะบริการของช่างคนนี้</p>
             <div class="staff-form-options">
               <button
-                v-for="opt in nailOptions.filter(o => !o.is_required)"
+                v-for="opt in staffFormOptions"
                 :key="opt.id"
                 type="button"
                 class="staff-opt-chip"
-                :class="{ selected: staffFormOptionIds.includes(opt.id) }"
+                :class="{
+                  selected: staffFormOptionIds.includes(opt.id),
+                  expired: isStaffOptionExpired(opt),
+                }"
                 @click="toggleStaffOptionId(opt.id)"
               >
                 {{ opt.option_name }}
+                <small v-if="isStaffOptionExpired(opt)">หมดอายุ</small>
               </button>
-              <p v-if="!nailOptions.filter(o => !o.is_required).length" class="muted">
-                ยังไม่มีบริการ — ไปเพิ่มในแท็บบริการก่อน
+              <p v-if="!staffFormOptions.length" class="muted">
+                ยังไม่มีบริการที่ยังใช้ได้ — ไปเพิ่มในแท็บบริการก่อน
               </p>
             </div>
           </div>
@@ -9509,7 +9532,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <p v-else class="muted admin-color-hint">ไม่ใช้สี — วันในปฏิทินจะไม่เปลี่ยนจากบริการนี้</p>
             </label>
           </div>
-          <div class="admin-form-row" style="margin-bottom:16px">
+          <div class="admin-switch-stack option-flag-stack">
             <AdminSwitch v-model="optionForm.is_active" label="แสดงให้ลูกค้าเลือกจอง" />
             <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
           </div>
@@ -9586,7 +9609,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <p v-else class="muted admin-color-hint">ไม่ใช้สี — วันในปฏิทินจะไม่เปลี่ยนจากบริการนี้</p>
             </label>
           </div>
-          <div class="admin-form-row" style="margin-bottom:16px">
+          <div class="admin-switch-stack option-flag-stack">
             <AdminSwitch v-model="optionForm.is_active" label="แสดงให้ลูกค้าเลือกจอง" />
             <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
           </div>
@@ -9672,7 +9695,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <p v-else class="muted admin-color-hint">ไม่ใช้สี — วันในปฏิทินจะไม่เปลี่ยนจากบริการนี้</p>
             </label>
           </div>
-          <div class="admin-form-row" style="margin-bottom:16px">
+          <div class="admin-switch-stack option-flag-stack">
             <AdminSwitch v-model="optionForm.is_active" label="แสดงให้ลูกค้าเลือกจอง" />
             <AdminSwitch v-model="optionForm.is_required" label="บังคับเลือกเมื่อจอง" />
           </div>
@@ -10117,6 +10140,14 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .admin-form-row > .admin-switch {
   flex: 1 1 180px;
   align-self: center;
+}
+
+.option-flag-stack {
+  margin: 0 0 16px;
+}
+
+.option-flag-stack > .admin-switch {
+  justify-content: space-between;
 }
 
 .admin-form-grid {
@@ -12722,6 +12753,16 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   font-size: 13px;
   font-family: inherit;
   cursor: pointer;
+}
+.staff-opt-chip.expired {
+  opacity: 0.72;
+  border-style: dashed;
+}
+.staff-opt-chip small {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.85;
 }
 .staff-opt-chip.selected {
   border-color: var(--color-primary);
