@@ -1214,6 +1214,7 @@ async function bootstrapBookingPage() {
   }
 
   void Promise.all([
+    auth.fetchMe(String(route.params.shopSlug || '')).catch(() => null),
     bookingStore.fetchMyBookings().catch(() => null),
     loadMyCoupons().catch(() => null),
     loadCouponSettings().catch(() => null),

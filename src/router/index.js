@@ -116,7 +116,7 @@ router.beforeEach(async (to) => {
     // otherwise bounce bookings ↔ login forever.
     if (shopStore.shop?.usage_expired) {
       if (auth.token && !auth.user) {
-        await auth.fetchMe().catch(() => null)
+        await auth.fetchMe(shopSlug).catch(() => null)
       }
       const canAdmin = auth.canAccessShopAdmin(shopSlug)
       if (!canAdmin) {
@@ -156,13 +156,16 @@ router.beforeEach(async (to) => {
     }
   }
 
+  // แต้มแยกตามสาขา — โหลด /me เมื่อยังไม่มี user หรือเพิ่งสลับร้าน
   if (auth.token && !auth.user) {
     try {
-      await auth.fetchMe()
+      await auth.fetchMe(shopSlug || '')
     } catch {
       if (shopSlug) return shopPath(shopSlug, '/login')
       return '/'
     }
+  } else if (auth.token && shopSlug && auth.meShopSlug !== shopSlug) {
+    await auth.fetchMe(shopSlug).catch(() => null)
   }
 
   if (to.meta.requiresAuth && !auth.isLoggedIn) {

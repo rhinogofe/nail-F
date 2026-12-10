@@ -83,6 +83,38 @@ function formatPoints(value) {
   return Number(value || 0).toLocaleString('th-TH')
 }
 
+function formatExpiryShort(iso) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+function rewardLabel(item) {
+  if (!item) return ''
+  if (item.reward_type === 'coupon' || item.coupon_code) {
+    const pct = Number(item.coupon_discount_percent ?? item.prize?.coupon_discount_percent) || 0
+    const code = item.coupon_code || item.prize?.coupon_code || ''
+    const until = formatExpiryShort(item.coupon_expires_at || item.prize?.coupon_expires_at)
+    const parts = [`คูปองลด ${pct}%`]
+    if (code) parts.push(code)
+    if (until) parts.push(`ถึง ${until}`)
+    return parts.join(' · ')
+  }
+  const points = Number(item.points_won ?? item.points_reward ?? 0)
+  if (points > 0) return `+${formatPoints(points)} แต้ม`
+  return ''
+}
+
+function prizeRewardLabel(item) {
+  if (!item) return ''
+  if (item.reward_type === 'coupon') {
+    const pct = Number(item.coupon_discount_percent) || 0
+    return pct > 0 ? `คูปองลด ${pct}%` : 'คูปอง'
+  }
+  if (Number(item.points_reward) > 0) return `${formatPoints(item.points_reward)} แต้ม`
+  return ''
+}
+
 async function loadGame() {
   loading.value = true
   errorMessage.value = ''
@@ -117,6 +149,10 @@ function rememberPlay(data) {
     prize_name: data.prize?.name,
     points_spent: data.points_spent,
     points_won: data.points_won,
+    reward_type: data.reward_type || data.prize?.reward_type || 'points',
+    coupon_code: data.coupon_code || data.prize?.coupon_code || null,
+    coupon_discount_percent: data.coupon_discount_percent ?? data.prize?.coupon_discount_percent ?? null,
+    coupon_expires_at: data.coupon_expires_at || data.prize?.coupon_expires_at || null,
     created_at: new Date().toISOString(),
     game_id: game.value?.id,
   }, ...history.value.filter((item) => !game.value?.id || item.game_id === game.value.id)].slice(0, 8)
@@ -299,7 +335,10 @@ onBeforeUnmount(() => {
                   :class="{ win: ticket.lottery_result === 'won', lose: game.drawn_at && ticket.lottery_result !== 'won' }"
                 >
                   <strong>{{ ticket.ticket_number }}</strong>
-                  <span v-if="ticket.lottery_result === 'won'">ถูกรางวัล · {{ ticket.prize_name }} · +{{ formatPoints(ticket.points_won) }} แต้ม</span>
+                  <span v-if="ticket.lottery_result === 'won'">
+                    ถูกรางวัล · {{ ticket.prize_name }}
+                    <template v-if="rewardLabel(ticket)"> · {{ rewardLabel(ticket) }}</template>
+                  </span>
                   <span v-else-if="game.drawn_at">ไม่ถูก</span>
                   <span v-else>รอประกาศ</span>
                 </article>
@@ -311,10 +350,13 @@ onBeforeUnmount(() => {
             <li v-for="item in prizes" :key="item.id" :class="{ gone: game.kind === 'egg' && Number(item.quantity_remaining) <= 0 }">
               <strong>{{ item.name }}</strong>
               <span v-if="game.kind === 'egg'">เหลือ {{ item.quantity_remaining }}</span>
-              <span v-if="Number(item.points_reward) > 0">{{ formatPoints(item.points_reward) }} แต้ม</span>
+              <span v-if="prizeRewardLabel(item)">{{ prizeRewardLabel(item) }}</span>
             </li>
           </ul>
           <p v-if="soldOut" class="note warn">รางวัลหมดแล้ว</p>
+          <p v-if="game.kind !== 'slot' && prizes.some((item) => item.reward_type === 'coupon')" class="hint">
+            คูปองจากรางวัลหมดอายุตามวันสิ้นสุดเกม · ดูได้ที่โปรไฟล์
+          </p>
 
           <p v-if="game.kind !== 'slot' && !game.drawn_at && points < Number(game.play_cost)" class="note warn">แต้มไม่พอ</p>
 
@@ -323,7 +365,7 @@ onBeforeUnmount(() => {
             <ul>
               <li v-for="(item, index) in recentPlays" :key="index">
                 <strong>{{ item.prize_name }}</strong>
-                <span>ใช้ {{ formatPoints(item.points_spent) }} แต้ม</span>
+                <span>ใช้ {{ formatPoints(item.points_spent) }} แต้ม<template v-if="rewardLabel(item)"> · {{ rewardLabel(item) }}</template></span>
               </li>
             </ul>
           </section>
@@ -336,7 +378,13 @@ onBeforeUnmount(() => {
         <div class="egg-dialog wheel-dialog" role="dialog" aria-modal="true" aria-labelledby="wheel-result-title">
           <button type="button" class="egg-close" @click="closeWheelResult">ปิด</button>
           <p id="wheel-result-title" class="wheel-prize">{{ result.prize?.name || 'ไม่ได้รางวัล' }}</p>
-          <p class="wheel-points">+{{ formatPoints(result.points_won) }} แต้ม</p>
+          <p class="wheel-points">
+            <template v-if="result.reward_type === 'coupon' || result.prize?.reward_type === 'coupon'">
+              {{ rewardLabel(result) || 'ได้คูปอง' }}
+            </template>
+            <template v-else>+{{ formatPoints(result.points_won) }} แต้ม</template>
+          </p>
+          <p v-if="result.reward_type === 'coupon' || result.prize?.reward_type === 'coupon'" class="hint">ดูคูปองได้ที่โปรไฟล์</p>
           <button type="button" class="spin-cta" @click="closeWheelResult">ตกลง</button>
         </div>
       </div>
@@ -347,11 +395,22 @@ onBeforeUnmount(() => {
             <img :src="eggSingle" alt="ไข่" />
             <span v-if="result" class="egg-result">
               <b>{{ result.prize?.name || 'ไม่ได้รางวัล' }}</b>
-              <small>+{{ formatPoints(result.points_won) }} แต้ม</small>
+              <small>
+                <template v-if="result.reward_type === 'coupon' || result.prize?.reward_type === 'coupon'">
+                  {{ rewardLabel(result) || 'ได้คูปอง' }}
+                </template>
+                <template v-else>+{{ formatPoints(result.points_won) }} แต้ม</template>
+              </small>
             </span>
           </button>
           <p v-if="playing" class="hint">กำลังเปิดไข่...</p>
-          <p v-else-if="result" class="egg-outcome">{{ result.prize?.name || 'ไม่ได้รางวัล' }} · +{{ formatPoints(result.points_won) }} แต้ม</p>
+          <p v-else-if="result" class="egg-outcome">
+            {{ result.prize?.name || 'ไม่ได้รางวัล' }}
+            <template v-if="result.reward_type === 'coupon' || result.prize?.reward_type === 'coupon'">
+              · {{ rewardLabel(result) || 'ได้คูปอง' }}
+            </template>
+            <template v-else> · +{{ formatPoints(result.points_won) }} แต้ม</template>
+          </p>
           <p v-else-if="!canPlay" class="hint">{{ soldOut ? 'รางวัลหมดแล้ว' : 'แต้มไม่พอ' }}</p>
           <p v-else class="hint">แตะไข่เพื่อใช้ {{ formatPoints(game.play_cost) }} แต้ม</p>
         </div>

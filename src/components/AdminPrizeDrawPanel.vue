@@ -37,10 +37,30 @@ function emptyForm() {
     play_cost: 10,
     ends_at: end.toISOString().slice(0, 16),
     prizes: [
-      { name: '', weight: 50, points_reward: 0 },
-      { name: '', weight: 50, points_reward: 0 },
+      { name: '', weight: 50, points_reward: 0, reward_type: 'points', coupon_discount_percent: 20 },
+      { name: '', weight: 50, points_reward: 0, reward_type: 'points', coupon_discount_percent: 20 },
     ],
   }
+}
+
+function blankPrize(extra = {}) {
+  return {
+    name: '',
+    weight: 1,
+    points_reward: 0,
+    reward_type: 'points',
+    coupon_discount_percent: 20,
+    ...extra,
+  }
+}
+
+function rewardChip(item, kind) {
+  if (item?.reward_type === 'coupon') {
+    const pct = Number(item.coupon_discount_percent) || 0
+    return pct > 0 ? `คูปองลด ${pct}%` : 'คูปอง'
+  }
+  if (!(Number(item?.points_reward) > 0)) return ''
+  return kind === 'slot' ? `x${item.points_reward}` : `${item.points_reward} แต้ม`
 }
 
 const drawNumbers = reactive({})
@@ -66,15 +86,18 @@ function stockPct(item) {
 function addPrize() {
   if (form.value.prizes.length >= 8) return
   if (isLottery.value) {
-    form.value.prizes.push({ name: `รางวัลที่ ${form.value.prizes.length + 1}`, weight: 1, points_reward: '' })
+    form.value.prizes.push(blankPrize({
+      name: `รางวัลที่ ${form.value.prizes.length + 1}`,
+      points_reward: '',
+    }))
     return
   }
   if (isLimited.value) {
-    form.value.prizes.push({ name: '', weight: 1, quantity: 1, points_reward: 0 })
+    form.value.prizes.push(blankPrize({ quantity: 1 }))
     return
   }
   const used = form.value.prizes.reduce((sum, item) => sum + (Number(item.weight) || 0), 0)
-  form.value.prizes.push({ name: '', weight: used >= 100 ? 1 : Math.max(1, 100 - used), points_reward: 0 })
+  form.value.prizes.push(blankPrize({ weight: used >= 100 ? 1 : Math.max(1, 100 - used) }))
 }
 
 function removePrize(index) {
@@ -251,27 +274,56 @@ function validateFormBeforeSave() {
     form.value.prizes = next
   }
   if (isLottery.value) {
-    const next = form.value.prizes.map((item, index) => ({
-      name: String(item.name || '').trim() || `รางวัลที่ ${index + 1}`,
-      weight: 1,
-      points_reward: Math.round(Number(item.points_reward)),
-    }))
-    if (!next.length || next.some((item) => !Number.isInteger(item.points_reward) || item.points_reward < 1)) {
-      errorMessage.value = 'ใส่แต้มรางวัลอย่างน้อย 1 ทุกรางวัล'
+    const next = form.value.prizes.map((item, index) => {
+      const rewardType = item.reward_type === 'coupon' ? 'coupon' : 'points'
+      return {
+        name: String(item.name || '').trim() || `รางวัลที่ ${index + 1}`,
+        weight: 1,
+        reward_type: rewardType,
+        points_reward: rewardType === 'coupon' ? 0 : Math.round(Number(item.points_reward)),
+        coupon_discount_percent: rewardType === 'coupon'
+          ? Math.round(Number(item.coupon_discount_percent))
+          : null,
+      }
+    })
+    if (!next.length) {
+      errorMessage.value = 'ต้องมีรางวัลอย่างน้อย 1 รายการ'
+      return false
+    }
+    if (next.some((item) => item.reward_type === 'points' && (!Number.isInteger(item.points_reward) || item.points_reward < 1))) {
+      errorMessage.value = 'ใส่แต้มรางวัลอย่างน้อย 1 หรือเลือกเป็นคูปอง'
+      return false
+    }
+    if (next.some((item) => item.reward_type === 'coupon' && (!Number.isInteger(item.coupon_discount_percent) || item.coupon_discount_percent < 1 || item.coupon_discount_percent > 100))) {
+      errorMessage.value = 'คูปองต้องระบุส่วนลด 1 ถึง 100%'
       return false
     }
     form.value.prizes = next
+  } else if (!isSlot.value) {
+    for (const item of form.value.prizes) {
+      if (item.reward_type !== 'coupon') continue
+      const discount = Math.round(Number(item.coupon_discount_percent))
+      if (!Number.isInteger(discount) || discount < 1 || discount > 100) {
+        errorMessage.value = 'คูปองต้องระบุส่วนลด 1 ถึง 100%'
+        return false
+      }
+    }
   }
   return true
 }
 
 function prizePayload() {
-  return form.value.prizes.map((item) => ({
-    name: item.name,
-    weight: Number(item.weight),
-    quantity: isLimited.value ? Number(item.quantity) : null,
-    points_reward: Number(item.points_reward || 0),
-  }))
+  return form.value.prizes.map((item) => {
+    const rewardType = isSlot.value ? 'points' : (item.reward_type === 'coupon' ? 'coupon' : 'points')
+    return {
+      name: item.name,
+      weight: Number(item.weight),
+      quantity: isLimited.value ? Number(item.quantity) : null,
+      reward_type: rewardType,
+      points_reward: rewardType === 'coupon' ? 0 : Number(item.points_reward || 0),
+      coupon_discount_percent: rewardType === 'coupon' ? Number(item.coupon_discount_percent || 0) : null,
+    }
+  })
 }
 
 function beginEdit() {
@@ -289,6 +341,8 @@ function beginEdit() {
       weight: Number(item.weight) || 1,
       quantity: item.quantity == null ? 1 : Number(item.quantity),
       points_reward: Number(item.points_reward) || 0,
+      reward_type: item.reward_type === 'coupon' ? 'coupon' : 'points',
+      coupon_discount_percent: Number(item.coupon_discount_percent) || 20,
     })),
   }
   if (game.value.kind === 'slot' && form.value.prizes.length !== SYMBOLS.length) {
@@ -390,10 +444,12 @@ watch(() => form.value.kind, (kind) => {
   }
   if (kind === 'lottery') {
     if (!form.value.prizes.length) {
-      form.value.prizes = [{ name: 'รางวัลที่ 1', weight: 1, points_reward: '' }]
+      form.value.prizes = [blankPrize({ name: 'รางวัลที่ 1', points_reward: '' })]
     }
     form.value.prizes.forEach((item, index) => {
       if (!String(item.name || '').trim()) item.name = `รางวัลที่ ${index + 1}`
+      if (!item.reward_type) item.reward_type = 'points'
+      if (item.coupon_discount_percent == null) item.coupon_discount_percent = 20
     })
     return
   }
@@ -443,10 +499,9 @@ onMounted(() => {
         <li v-for="item in prizes" :key="item.id">
           <div class="prize-top">
             <strong>{{ item.name }}</strong>
-            <span v-if="Number(item.points_reward) > 0" class="chip">
-              {{ game.kind === 'slot' ? `x${item.points_reward}` : `${item.points_reward} แต้ม` }}
-            </span>
+            <span v-if="rewardChip(item, game.kind)" class="chip">{{ rewardChip(item, game.kind) }}</span>
           </div>
+          <p v-if="item.reward_type === 'coupon'" class="muted">หมดอายุตามวันสิ้นสุดเกม</p>
           <p v-if="game.kind === 'lottery'" class="muted">
             {{ item.winning_number ? `เลขที่ออก ${item.winning_number}` : 'ยังไม่ออกเลข' }}
           </p>
@@ -464,7 +519,7 @@ onMounted(() => {
       <div v-if="game.kind === 'lottery'" class="draw-list">
         <article v-for="item in prizes" :key="item.id" class="draw-box">
           <h4>{{ item.name }}</h4>
-          <p class="muted">{{ item.points_reward }} แต้ม</p>
+          <p class="muted">{{ rewardChip(item, 'lottery') || '—' }}</p>
           <p v-if="item.winning_number" class="drawn-num">เลขที่ออก {{ item.winning_number }}</p>
           <template v-else>
             <button type="button" class="btn primary" :disabled="drawing || !plays.length" @click="drawGame(item, true)">
@@ -515,7 +570,16 @@ onMounted(() => {
                 </td>
                 <td class="mono">
                   <template v-if="game.kind === 'lottery'">
-                    {{ play.lottery_result === 'won' ? `+${Number(play.points_won || 0).toLocaleString('th-TH')}` : '—' }}
+                    <template v-if="play.lottery_result === 'won' && play.reward_type === 'coupon'">
+                      คูปองลด {{ play.coupon_discount_percent || 0 }}%{{ play.coupon_code ? ` · ${play.coupon_code}` : '' }}
+                    </template>
+                    <template v-else-if="play.lottery_result === 'won'">
+                      +{{ Number(play.points_won || 0).toLocaleString('th-TH') }}
+                    </template>
+                    <template v-else>—</template>
+                  </template>
+                  <template v-else-if="play.reward_type === 'coupon'">
+                    คูปองลด {{ play.coupon_discount_percent || 0 }}%{{ play.coupon_code ? ` · ${play.coupon_code}` : '' }}
                   </template>
                   <template v-else>
                     -{{ Number(play.points_spent || 0).toLocaleString('th-TH') }}
@@ -532,12 +596,20 @@ onMounted(() => {
             <strong>{{ play.user_name }}</strong>
             <span v-if="game.kind === 'lottery'">
               {{ play.ticket_number }}
-              <template v-if="play.lottery_result === 'won'"> · ถูก {{ play.prize_name }}</template>
+              <template v-if="play.lottery_result === 'won'">
+                · ถูก {{ play.prize_name }}
+                <template v-if="play.reward_type === 'coupon'"> · คูปองลด {{ play.coupon_discount_percent || 0 }}%</template>
+                <template v-else-if="Number(play.points_won) > 0"> · +{{ Number(play.points_won).toLocaleString('th-TH') }} แต้ม</template>
+              </template>
               <template v-else-if="game.drawn_at"> · ไม่ถูก</template>
               <template v-else> · รอออกผล</template>
               · {{ formatWhen(play.created_at) }}
             </span>
-            <span v-else>ได้ {{ play.prize_name }} · {{ formatWhen(play.created_at) }}</span>
+            <span v-else>
+              ได้ {{ play.prize_name }}
+              <template v-if="play.reward_type === 'coupon'"> · คูปองลด {{ play.coupon_discount_percent || 0 }}%{{ play.coupon_code ? ` (${play.coupon_code})` : '' }}</template>
+              · {{ formatWhen(play.created_at) }}
+            </span>
           </li>
         </ul>
       </section>
@@ -614,10 +686,22 @@ onMounted(() => {
             <input v-model.number="item.quantity" class="admin-input" type="number" min="1" step="1" required />
           </label>
           <label>
+            ประเภทรางวัล
+            <select v-model="item.reward_type" class="admin-input">
+              <option value="points">แต้ม</option>
+              <option value="coupon">คูปองส่วนลด</option>
+            </select>
+          </label>
+          <label v-if="item.reward_type !== 'coupon'">
             {{ isLottery ? 'แต้มรางวัล' : 'แต้มที่ลูกค้าได้' }}
             <input v-model.number="item.points_reward" class="admin-input" type="number" :min="isLottery ? 1 : 0" step="1" :required="isLottery" />
           </label>
+          <label v-else>
+            ส่วนลดคูปอง (%)
+            <input v-model.number="item.coupon_discount_percent" class="admin-input" type="number" min="1" max="100" step="1" required />
+          </label>
         </div>
+        <p v-if="item.reward_type === 'coupon'" class="muted">คูปองจากรางวัลหมดอายุตามวันสิ้นสุดเกม</p>
       </div>
       </template>
       <div class="actions">
@@ -628,7 +712,7 @@ onMounted(() => {
         </button>
       </div>
       <p v-if="isSlot" class="muted">ออกซ้ำ 2 ช่องยังคืนเงินแทง (x1) เสมอ</p>
-      <p v-else-if="isLottery" class="muted">เพิ่มได้หลายรางวัล เช่น รางวัลที่ 1 ได้ 100 แต้ม รางวัลที่ 2 ได้ 50 แต้ม เลขที่ถูกของแต่ละรางวัลมากรอกทีหลัง ลูกค้าเห็นแต้มตอนซื้อ</p>
+      <p v-else-if="isLottery" class="muted">เพิ่มได้หลายรางวัล เลือกเป็นแต้มหรือคูปองได้ · คูปองหมดอายุตามวันสิ้นสุดเกม · เลขที่ถูกมากรอกทีหลัง</p>
       <div v-else-if="isLimited" class="chance-box" :class="{ warn: chanceTotal > 100 }">
         <p>รวมโอกาสออก {{ chanceTotal }}% · ที่เหลือ {{ missChance }}% คือไม่ได้รางวัล</p>
         <div class="stock-bar" aria-hidden="true">
@@ -643,7 +727,7 @@ onMounted(() => {
           <i :style="{ width: `${Math.min(100, chanceTotal)}%` }" />
         </div>
       </div>
-      <p v-if="!isLottery && !isSlot" class="muted">แต้มที่ได้เป็น 0 แปลว่าเป็นของรางวัลที่สาขาจัดให้เอง</p>
+      <p v-if="!isLottery && !isSlot" class="muted">แต้มที่ได้เป็น 0 แปลว่าเป็นของรางวัลที่สาขาจัดให้เอง · คูปองจากรางวัลหมดอายุตามวันสิ้นสุดเกม</p>
     </form>
 
     <section class="past-block">
@@ -696,9 +780,7 @@ onMounted(() => {
             <li v-for="item in archivePrizes" :key="item.id">
               <div class="prize-top">
                 <strong>{{ item.name }}</strong>
-                <span v-if="Number(item.points_reward) > 0" class="chip">
-                  {{ archiveGame.kind === 'slot' ? `x${item.points_reward}` : `${item.points_reward} แต้ม` }}
-                </span>
+                <span v-if="rewardChip(item, archiveGame.kind)" class="chip">{{ rewardChip(item, archiveGame.kind) }}</span>
               </div>
               <p v-if="archiveGame.kind !== 'lottery'" class="muted">โอกาส {{ item.weight }}%</p>
               <p v-if="archiveGame.kind === 'egg'" class="muted">เหลือ {{ item.quantity_remaining }} จาก {{ item.quantity }}</p>

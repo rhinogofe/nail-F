@@ -5,6 +5,8 @@ export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem('token') || '',
     user: null,
+    /** slug ที่โปรไฟล์/แต้มถูกโหลดล่าสุด — สลับสาขาแล้วต้อง fetchMe ใหม่ */
+    meShopSlug: '',
     loading: false,
   }),
   getters: {
@@ -31,13 +33,15 @@ export const useAuthStore = defineStore('auth', {
         localStorage.removeItem('token')
       }
     },
-    async fetchMe() {
+    async fetchMe(shopSlug = '') {
       if (!this.token) return null
       this.loading = true
       try {
         const { data } = await api.get('/api/auth/me')
         const { token, ...profile } = data
         this.user = profile
+        const slug = String(shopSlug || localStorage.getItem('shopSlug') || '').trim().toLowerCase()
+        this.meShopSlug = slug
         if (token) this.setToken(token)
         return profile
       } catch (error) {
@@ -49,6 +53,7 @@ export const useAuthStore = defineStore('auth', {
     },
     logout() {
       this.user = null
+      this.meShopSlug = ''
       this.setToken('')
     },
   },
