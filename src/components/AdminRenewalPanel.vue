@@ -40,6 +40,7 @@ const settings = ref({
   tier_with_line_enabled: true,
   banner_days_before: 7,
   special_packages: [],
+  auto_confirm_slip: false,
   can_edit: false,
 })
 
@@ -54,6 +55,7 @@ const settingsForm = ref({
   tier_with_line_enabled: true,
   banner_days_before: 7,
   special_packages: [],
+  auto_confirm_slip: false,
 })
 
 const submissions = ref([])
@@ -98,6 +100,22 @@ const renewalTiers = [
 
 const monthChoices = computed(() => Array.from({ length: 12 }, (_, i) => i + 1))
 
+function emptyTierPrices() {
+  const prices = {}
+  for (let m = 1; m <= 12; m += 1) prices[String(m)] = 0
+  return prices
+}
+
+function normalizeTierPricesInput(raw) {
+  const base = emptyTierPrices()
+  if (!raw || typeof raw !== 'object') return base
+  for (let m = 1; m <= 12; m += 1) {
+    const n = Math.floor(Number(raw[String(m)]))
+    if (Number.isFinite(n) && n > 0) base[String(m)] = n
+  }
+  return base
+}
+
 const visibleRenewalTiers = computed(() =>
   renewalTiers.filter((tier) => settings.value[`tier_${tier.key}_enabled`] !== false)
 )
@@ -106,6 +124,21 @@ const tierRate = computed(() => ({
   no_line: Number(settings.value.price_per_month_no_line) || 0,
   with_line: Number(settings.value.price_per_month_with_line) || 0,
 }))
+
+function tierPriceMap(settingsRef, tierKey) {
+  const map = tierKey === 'with_line'
+    ? settingsRef.tier_prices_with_line
+    : settingsRef.tier_prices_no_line
+  return normalizeTierPricesInput(map)
+}
+
+function tierHasPricing(tierKey, source = settings.value) {
+  if (source.tier_custom_prices_enabled) {
+    const map = tierPriceMap(source, tierKey)
+    return monthChoices.value.some((m) => Number(map[String(m)]) > 0)
+  }
+  return (Number(tierKey === 'with_line' ? source.price_per_month_with_line : source.price_per_month_no_line) || 0) > 0
+}
 
 const activeSpecialPackages = computed(() =>
   (settings.value.special_packages || []).filter((item) => item.active !== false && Number(item.price) > 0)
@@ -121,9 +154,7 @@ const hasRenewalSelection = computed(() =>
 
 const selectedPrice = computed(() => {
   if (selectedSpecial.value) return Number(selectedSpecial.value.price) || 0
-  if (!selectedTier.value || !selectedMonths.value) return 0
-  const rate = tierRate.value[selectedTier.value] || 0
-  return rate * selectedMonths.value
+  return priceForTierMonths(selectedTier.value, selectedMonths.value, settings.value)
 })
 
 const selectedSummaryLabel = computed(() => {
@@ -156,14 +187,68 @@ const selectedDetailLines = computed(() => {
 const managerPackageChoices = computed(() => settings.value.special_packages || [])
 
 function tierRateLabel(tierKey) {
+  if (settings.value.tier_custom_prices_enabled) {
+    return tierHasPricing(tierKey) ? 'ตั้งราคาเอง 1–12 เดือน' : 'ยังไม่ตั้งราคา'
+  }
   const rate = tierRate.value[tierKey] || 0
   return rate > 0 ? `${rate.toLocaleString('th-TH')} บาท/เดือน` : 'ยังไม่ตั้งราคา'
 }
 
-function priceForTierMonths(tierKey, months) {
-  const rate = tierRate.value[tierKey] || 0
-  return rate * months
+function priceForTierMonths(tierKey, months, source = settings.value) {
+  if (!tierKey || !months) return 0
+  const m = Math.floor(Number(months))
+  if (!Number.isInteger(m) || m < 1 || m > 12) return 0
+  if (source.tier_custom_prices_enabled) {
+    const map = tierPriceMap(source, tierKey)
+    return Number(map[String(m)]) || 0
+  }
+  const rate = Number(tierKey === 'with_line' ? source.price_per_month_with_line : source.price_per_month_no_line) || 0
+  return rate * m
 }
+
+/** ราคาอ้างอิงเมื่อตั้งราคาเอง: ราคา 1 เดือน × จำนวนเดือน */
+function tierCustomListTotal(tierKey, months, source = settingsForm.value) {
+  const m = Math.floor(Number(months))
+  if (!tierKey || !Number.isInteger(m) || m < 2) return 0
+  const first = Number(tierPriceMap(source, tierKey)['1']) || 0
+  if (first <= 0) return 0
+  return first * m
+}
+
+/** { list, pct } เมื่อราคาที่ตั้งต่ำกว่าราคาอ้างอิง — ใช้ในฟอร์มตั้งราคาเอง */
+function tierCustomPriceCompare(tierKey, months, source = settingsForm.value) {
+  const list = tierCustomListTotal(tierKey, months, source)
+  if (list <= 0) return null
+  const map = tierPriceMap(source, tierKey)
+  const price = Math.floor(Number(map[String(months)]))
+  if (!Number.isFinite(price) || price <= 0 || price >= list) return null
+  const pct = Math.round(((list - price) / list) * 100)
+  return pct > 0 ? { list, pct } : null
+}
+
+function buildCustomCompareByMonth(tierKey, source) {
+  const byMonth = {}
+  for (const m of monthChoices.value) {
+    const row = tierCustomPriceCompare(tierKey, m, source)
+    if (row) byMonth[m] = row
+  }
+  return byMonth
+}
+
+const customTierCompareNoLine = computed(() => buildCustomCompareByMonth('no_line', settingsForm.value))
+const customTierCompareWithLine = computed(() => buildCustomCompareByMonth('with_line', settingsForm.value))
+
+/** สาขา: ส่วนลดต่อปุ่มเดือนเมื่อแอดมินหลักตั้งราคาเอง */
+const branchMonthCompare = computed(() => {
+  if (!settings.value.tier_custom_prices_enabled || !selectedTier.value) return {}
+  return buildCustomCompareByMonth(selectedTier.value, settings.value)
+})
+
+const selectedBranchCompare = computed(() => {
+  if (selectedSpecial.value || !settings.value.tier_custom_prices_enabled) return null
+  if (!selectedTier.value || !selectedMonths.value) return null
+  return tierCustomPriceCompare(selectedTier.value, selectedMonths.value, settings.value)
+})
 
 function inferTierFromRow(row) {
   if (row.option_id && !String(row.option_id).startsWith('tier:')) return null
@@ -259,6 +344,9 @@ function applySettings(data) {
     : Array.isArray(data?.special_packages)
       ? data.special_packages.map((item) => ({ ...item }))
       : []
+  const tierCustom = data?.tier_custom_prices_enabled === true
+  const tierPricesNoLine = normalizeTierPricesInput(data?.tier_prices_no_line)
+  const tierPricesWithLine = normalizeTierPricesInput(data?.tier_prices_with_line)
   settings.value = {
     promptpay_id: data?.promptpay_id || '',
     description: data?.description || '',
@@ -268,8 +356,12 @@ function applySettings(data) {
     price_per_month_with_line: Number(data?.price_per_month_with_line) || 249,
     tier_no_line_enabled: data?.tier_no_line_enabled !== false,
     tier_with_line_enabled: data?.tier_with_line_enabled !== false,
+    tier_custom_prices_enabled: tierCustom,
+    tier_prices_no_line: tierPricesNoLine,
+    tier_prices_with_line: tierPricesWithLine,
     banner_days_before: Number(data?.banner_days_before) ?? 7,
     special_packages: specialPackages,
+    auto_confirm_slip: data?.auto_confirm_slip === true,
     can_edit: !!data?.can_edit,
   }
   settingsForm.value = {
@@ -281,8 +373,12 @@ function applySettings(data) {
     price_per_month_with_line: settings.value.price_per_month_with_line,
     tier_no_line_enabled: settings.value.tier_no_line_enabled,
     tier_with_line_enabled: settings.value.tier_with_line_enabled,
+    tier_custom_prices_enabled: tierCustom,
+    tier_prices_no_line: { ...tierPricesNoLine },
+    tier_prices_with_line: { ...tierPricesWithLine },
     banner_days_before: settings.value.banner_days_before,
     special_packages: specialPackages.map((item) => ({ ...item })),
+    auto_confirm_slip: settings.value.auto_confirm_slip,
   }
 }
 
@@ -305,7 +401,7 @@ function clearSpecialSelection() {
 
 function selectTier(tierKey) {
   if (settings.value[`tier_${tierKey}_enabled`] === false) return
-  if (!tierRate.value[tierKey]) return
+  if (!tierHasPricing(tierKey)) return
   clearSpecialSelection()
   selectedTier.value = tierKey
 }
@@ -508,9 +604,10 @@ async function submitRenewal() {
     return
   }
 
+  const autoConfirm = settings.value.auto_confirm_slip === true
   const result = await Swal.fire({
     title: 'ส่งคำขอต่ออายุ?',
-    html: `<strong>${selectedSummaryLabel.value}</strong><br>${formatBaht(selectedPrice.value)}<br>แอดมินหลักจะตรวจสอบและยืนยัน`,
+    html: `<strong>${selectedSummaryLabel.value}</strong><br>${formatBaht(selectedPrice.value)}<br>${autoConfirm ? 'ระบบจะยืนยันสลิปและต่ออายุทันที' : 'แอดมินหลักจะตรวจสอบและยืนยัน'}`,
     icon: 'question',
     showCancelButton: true,
     confirmButtonText: 'ส่งคำขอ',
@@ -533,13 +630,16 @@ async function submitRenewal() {
       payload.tier = selectedTier.value
       payload.months = selectedMonths.value
     }
-    await api.post('/api/admin/usage-renewal/submissions', payload)
-    message.value = 'ส่งสลิปแล้ว — รอแอดมินหลักยืนยัน'
+    const { data } = await api.post('/api/admin/usage-renewal/submissions', payload)
+    message.value = data?.auto_confirmed
+      ? 'ส่งสลิปแล้ว — ยืนยันและต่ออายุเรียบร้อย'
+      : 'ส่งสลิปแล้ว — รอแอดมินหลักยืนยัน'
     clearSlipPreview()
     clearStandardSelection()
     clearSpecialSelection()
     qrCodeImage.value = ''
     await loadSubmissions()
+    if (data?.auto_confirmed) emit('shops-changed')
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'ส่งคำขอไม่สำเร็จ'
   } finally {
@@ -565,15 +665,33 @@ async function saveSettings() {
     const withLine = Math.floor(Number(settingsForm.value.price_per_month_with_line))
     const noLineOn = settingsForm.value.tier_no_line_enabled !== false
     const withLineOn = settingsForm.value.tier_with_line_enabled !== false
-    if (noLineOn && (!Number.isFinite(noLine) || noLine <= 0)) {
-      errorMessage.value = 'กรุณาตั้งราคาแพ็กไม่มี LINE'
-      savingSettings.value = false
-      return
-    }
-    if (withLineOn && (!Number.isFinite(withLine) || withLine <= 0)) {
-      errorMessage.value = 'กรุณาตั้งราคาแพ็กมี LINE'
-      savingSettings.value = false
-      return
+    const customTierPrices = settingsForm.value.tier_custom_prices_enabled === true
+    const tierPricesNoLine = normalizeTierPricesInput(settingsForm.value.tier_prices_no_line)
+    const tierPricesWithLine = normalizeTierPricesInput(settingsForm.value.tier_prices_with_line)
+    if (!customTierPrices) {
+      if (noLineOn && (!Number.isFinite(noLine) || noLine <= 0)) {
+        errorMessage.value = 'กรุณาตั้งราคาแพ็กไม่มี LINE'
+        savingSettings.value = false
+        return
+      }
+      if (withLineOn && (!Number.isFinite(withLine) || withLine <= 0)) {
+        errorMessage.value = 'กรุณาตั้งราคาแพ็กมี LINE'
+        savingSettings.value = false
+        return
+      }
+    } else {
+      const missingNoLine = noLineOn && monthChoices.value.some((m) => !(Number(tierPricesNoLine[String(m)]) > 0))
+      const missingWithLine = withLineOn && monthChoices.value.some((m) => !(Number(tierPricesWithLine[String(m)]) > 0))
+      if (missingNoLine) {
+        errorMessage.value = 'เปิดตั้งราคาเองแล้ว ต้องกำหนดราคาครบ 1–12 เดือนสำหรับแพ็กไม่มี LINE'
+        savingSettings.value = false
+        return
+      }
+      if (missingWithLine) {
+        errorMessage.value = 'เปิดตั้งราคาเองแล้ว ต้องกำหนดราคาครบ 1–12 เดือนสำหรับแพ็กมี LINE'
+        savingSettings.value = false
+        return
+      }
     }
 
     const bannerDays = Math.floor(Number(settingsForm.value.banner_days_before))
@@ -603,6 +721,10 @@ async function saveSettings() {
       price_per_month_with_line: Number.isFinite(withLine) && withLine > 0 ? withLine : settings.value.price_per_month_with_line,
       tier_no_line_enabled: noLineOn,
       tier_with_line_enabled: withLineOn,
+      tier_custom_prices_enabled: customTierPrices,
+      tier_prices_no_line: tierPricesNoLine,
+      tier_prices_with_line: tierPricesWithLine,
+      auto_confirm_slip: settingsForm.value.auto_confirm_slip === true,
       banner_days_before: bannerDays,
       options: specialPackages,
     })
@@ -873,15 +995,22 @@ onUnmounted(() => {
         </div>
 
         <div class="admin-renewal-tier-prices">
-          <h4>แพ็กมาตรฐาน</h4>
-          <p class="muted admin-renewal-price-hint">ปิดแพ็กแล้วสาขาจะไม่เห็นตัวเลือกนั้น</p>
+          <div class="admin-renewal-tier-edit-head">
+            <h4>แพ็กมาตรฐาน</h4>
+            <AdminSwitch
+              v-model="settingsForm.tier_custom_prices_enabled"
+              label="ตั้งราคาเอง"
+              hint="เปิดแล้วต้องกำหนดราคาครบ 1–12 เดือนต่อแพ็ก"
+            />
+          </div>
+          <p class="muted admin-renewal-price-hint">ปิดแพ็กแล้วสาขาจะไม่เห็นตัวเลือกนั้น · ตั้งราคาเองใช้ได้เฉพาะแอดมินหลัก</p>
           <div class="admin-renewal-tier-editor">
             <div class="admin-renewal-tier-edit-card" :class="{ off: settingsForm.tier_no_line_enabled === false }">
               <div class="admin-renewal-tier-edit-head">
                 <strong>ไม่มีแจ้งเตือน LINE</strong>
                 <AdminSwitch v-model="settingsForm.tier_no_line_enabled" label="เปิดแพ็ก" />
               </div>
-              <label class="admin-label-grow">
+              <label v-if="!settingsForm.tier_custom_prices_enabled" class="admin-label-grow">
                 บาท/เดือน
                 <input
                   v-model.number="settingsForm.price_per_month_no_line"
@@ -893,13 +1022,37 @@ onUnmounted(() => {
                   :disabled="settingsForm.tier_no_line_enabled === false"
                 />
               </label>
+              <div v-else-if="settingsForm.tier_no_line_enabled !== false" class="admin-renewal-custom-month-grid">
+                <label v-for="months in monthChoices" :key="`no-line-${months}`" class="admin-renewal-custom-month">
+                  {{ months }} เดือน
+                  <input
+                    v-model.number="settingsForm.tier_prices_no_line[String(months)]"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="admin-input"
+                    required
+                  />
+                  <span
+                    v-if="customTierCompareNoLine[months]"
+                    class="admin-renewal-custom-compare"
+                  >
+                    <span class="admin-renewal-custom-list-price">
+                      {{ formatBaht(customTierCompareNoLine[months].list) }}
+                    </span>
+                    <span class="admin-renewal-custom-discount">
+                      ลด {{ customTierCompareNoLine[months].pct }}%
+                    </span>
+                  </span>
+                </label>
+              </div>
             </div>
             <div class="admin-renewal-tier-edit-card" :class="{ off: settingsForm.tier_with_line_enabled === false }">
               <div class="admin-renewal-tier-edit-head">
                 <strong>มีแจ้งเตือน LINE</strong>
                 <AdminSwitch v-model="settingsForm.tier_with_line_enabled" label="เปิดแพ็ก" />
               </div>
-              <label class="admin-label-grow">
+              <label v-if="!settingsForm.tier_custom_prices_enabled" class="admin-label-grow">
                 บาท/เดือน
                 <input
                   v-model.number="settingsForm.price_per_month_with_line"
@@ -911,16 +1064,48 @@ onUnmounted(() => {
                   :disabled="settingsForm.tier_with_line_enabled === false"
                 />
               </label>
+              <div v-else-if="settingsForm.tier_with_line_enabled !== false" class="admin-renewal-custom-month-grid">
+                <label v-for="months in monthChoices" :key="`with-line-${months}`" class="admin-renewal-custom-month">
+                  {{ months }} เดือน
+                  <input
+                    v-model.number="settingsForm.tier_prices_with_line[String(months)]"
+                    type="number"
+                    min="1"
+                    step="1"
+                    class="admin-input"
+                    required
+                  />
+                  <span
+                    v-if="customTierCompareWithLine[months]"
+                    class="admin-renewal-custom-compare"
+                  >
+                    <span class="admin-renewal-custom-list-price">
+                      {{ formatBaht(customTierCompareWithLine[months].list) }}
+                    </span>
+                    <span class="admin-renewal-custom-discount">
+                      ลด {{ customTierCompareWithLine[months].pct }}%
+                    </span>
+                  </span>
+                </label>
+              </div>
             </div>
           </div>
-          <p class="muted admin-renewal-price-hint">
+          <p v-if="!settingsForm.tier_custom_prices_enabled" class="muted admin-renewal-price-hint">
             ตัวอย่าง 3 เดือน:
             ไม่มี LINE = {{ settingsForm.tier_no_line_enabled === false ? 'ปิดอยู่' : formatBaht((settingsForm.price_per_month_no_line || 0) * 3) }}
             · มี LINE = {{ settingsForm.tier_with_line_enabled === false ? 'ปิดอยู่' : formatBaht((settingsForm.price_per_month_with_line || 0) * 3) }}
           </p>
+          <p v-else class="muted admin-renewal-price-hint">
+            ราคาขีดฆ่า = ราคา 1 เดือน × จำนวนเดือน · สีแดงแสดงส่วนลดเมื่อตั้งราคารวมต่ำกว่านั้น
+          </p>
         </div>
 
         <div class="admin-renewal-banner-setting">
+          <AdminSwitch
+            v-model="settingsForm.auto_confirm_slip"
+            label="ยืนยันสลิปอัตโนมัติ"
+            hint="เปิดแล้วสาขาอัปโหลดสลิปแล้วต่ออายุทันที ไม่ต้องรอแอดมินหลักกดยืนยัน"
+          />
           <label class="admin-label-grow">
             แสดงแบนเนอร์เตือนก่อนหมดอายุ (วัน)
             <input
@@ -1065,6 +1250,9 @@ onUnmounted(() => {
         </div>
 
         <p v-if="settings.description" class="admin-renewal-description">{{ settings.description }}</p>
+        <p v-if="settings.auto_confirm_slip" class="muted admin-renewal-price-hint">
+          โหมดยืนยันสลิปอัตโนมัติเปิดอยู่ — อัปโหลดสลิปแล้วต่ออายุทันที
+        </p>
 
         <h4>1. เลือกแพ็ก</h4>
         <p v-if="!visibleRenewalTiers.length && !activeSpecialPackages.length" class="muted">
@@ -1076,8 +1264,8 @@ onUnmounted(() => {
             :key="tier.key"
             type="button"
             class="admin-renewal-tier-card"
-            :class="{ active: selectedTier === tier.key, disabled: !tierRate[tier.key] }"
-            :disabled="!tierRate[tier.key]"
+            :class="{ active: selectedTier === tier.key, disabled: !tierHasPricing(tier.key) }"
+            :disabled="!tierHasPricing(tier.key)"
             @click="selectTier(tier.key)"
           >
             <i class="ti" :class="tier.icon" aria-hidden="true"></i>
@@ -1096,10 +1284,22 @@ onUnmounted(() => {
               type="button"
               class="admin-renewal-month-btn"
               :class="{ active: selectedMonths === months }"
+              :disabled="!priceForTierMonths(selectedTier, months)"
               @click="selectMonths(months)"
             >
               <strong>{{ months }}</strong>
-              <span>{{ formatBaht(priceForTierMonths(selectedTier, months)) }}</span>
+              <span>{{ formatBaht(priceForTierMonths(selectedTier, months)) || '—' }}</span>
+              <span
+                v-if="settings.tier_custom_prices_enabled && branchMonthCompare[months]"
+                class="admin-renewal-custom-compare admin-renewal-month-compare"
+              >
+                <span class="admin-renewal-custom-list-price">
+                  {{ formatBaht(branchMonthCompare[months].list) }}
+                </span>
+                <span class="admin-renewal-custom-discount">
+                  ลด {{ branchMonthCompare[months].pct }}%
+                </span>
+              </span>
             </button>
           </div>
         </template>
@@ -1124,7 +1324,20 @@ onUnmounted(() => {
 
         <div v-if="hasRenewalSelection" class="admin-renewal-qr-block">
           <h4>{{ selectedSummaryLabel }}</h4>
-          <p class="admin-renewal-total">รวม {{ formatBaht(selectedPrice) }}</p>
+          <p class="admin-renewal-total">
+            รวม {{ formatBaht(selectedPrice) }}
+            <span
+              v-if="selectedBranchCompare"
+              class="admin-renewal-custom-compare admin-renewal-total-compare"
+            >
+              <span class="admin-renewal-custom-list-price">
+                {{ formatBaht(selectedBranchCompare.list) }}
+              </span>
+              <span class="admin-renewal-custom-discount">
+                ประหยัด {{ selectedBranchCompare.pct }}%
+              </span>
+            </span>
+          </p>
           <button type="button" class="btn primary" @click="openQrModal">
             <i class="ti ti-qrcode" aria-hidden="true"></i>
             แสดง QR ชำระเงิน
@@ -1571,6 +1784,39 @@ onUnmounted(() => {
   margin: 0 0 8px;
 }
 
+.admin-renewal-custom-month-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.admin-renewal-custom-month {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.admin-renewal-custom-compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 1.25;
+}
+
+.admin-renewal-custom-list-price {
+  color: #c62828;
+  text-decoration: line-through;
+  font-size: 11px;
+}
+
+.admin-renewal-custom-discount {
+  color: #c62828;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .admin-renewal-tier-editor {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1649,7 +1895,7 @@ onUnmounted(() => {
 
 .admin-renewal-month-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -1676,10 +1922,26 @@ onUnmounted(() => {
   background: rgba(196, 123, 123, 0.08);
 }
 
+.admin-renewal-month-compare {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-top: 2px;
+}
+
 .admin-renewal-total {
   font-size: 1.1rem;
   font-weight: 600;
   margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.admin-renewal-total-compare {
+  font-size: 0.9rem;
+  font-weight: 500;
 }
 
 .admin-renewal-promptpay-name {

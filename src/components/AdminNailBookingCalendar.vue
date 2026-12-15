@@ -360,6 +360,26 @@ const activeStaffList = computed(() =>
   (staffList.value || []).filter((s) => s.is_active !== false)
 )
 
+/** ช่างค่าเริ่มต้นไม่โชว์เป็นแท็บ — ปฏิทินแสดงเป็นทั้งร้าน */
+const staffTabList = computed(() =>
+  activeStaffList.value.filter((s) => !s.is_default)
+)
+
+function staffRowById(staffId) {
+  if (!staffId) return null
+  return (staffList.value || []).find((s) => String(s.id) === String(staffId)) || null
+}
+
+function staffIdIsDefault(staffId) {
+  return Boolean(staffRowById(staffId)?.is_default)
+}
+
+function bookingStaffLabel(name, staffId) {
+  if (staffIdIsDefault(staffId)) return 'ทั้งร้าน'
+  const label = String(name || '').trim()
+  return label || ''
+}
+
 /** วันปิดรับคิว: shop = ปิดทั้งร้าน, staff = ปิดเฉพาะช่างที่เลือก */
 const closedDayMeta = computed(() => {
   const map = {}
@@ -720,6 +740,9 @@ async function load() {
     bookings.value = Array.isArray(bookingsRes.data) ? bookingsRes.data : []
     syncOpenDetail()
     staffList.value = Array.isArray(staffRes.data) ? staffRes.data : []
+    if (staffFilter.value && staffIdIsDefault(staffFilter.value)) {
+      staffFilter.value = ''
+    }
     openHour.value = normalizeShopOpenHour(hoursRes.data?.open_hour)
     slotHours.value = normalizeBookingSlotHours(
       slotHoursRes.data?.slot_hours ?? hoursRes.data?.slot_hours
@@ -737,18 +760,7 @@ async function load() {
     closures.value = closureResList.flatMap((res) => res.data || [])
     dayHoursMonth.value = dayHoursResList.flatMap((res) => res.data || [])
 
-    // ครั้งแรกที่มีช่าง — เลือกช่างคนแรกให้เป็นตารางของตัวเอง
-    if (props.staffEnabled && !staffInitialized.value && activeStaffList.value.length) {
-      staffInitialized.value = true
-      staffFilter.value = activeStaffList.value[0].id
-      const staffMonthParams = { staff_id: staffFilter.value }
-      const [cRes, hRes] = await Promise.all([
-        Promise.all(monthList.map((month) => api.get('/api/admin/day-closures', { params: { month, ...staffMonthParams } }))),
-        Promise.all(monthList.map((month) => api.get('/api/admin/day-hours', { params: { month, ...staffMonthParams } }))),
-      ])
-      closures.value = cRes.flatMap((res) => res.data || [])
-      dayHoursMonth.value = hRes.flatMap((res) => res.data || [])
-    } else if (props.staffEnabled && activeStaffList.value.length) {
+    if (props.staffEnabled && activeStaffList.value.length) {
       staffInitialized.value = true
     }
   } catch (err) {
@@ -1694,7 +1706,7 @@ defineExpose({ reload: load, closeDrawer })
         <h2>
           ปฏิทินจอง
           <span>{{ hours.length }} ชม. · {{ dates.length }} วัน</span>
-          <span v-if="staffEnabled && activeStaffList.length">{{ selectedStaffName }}</span>
+          <span v-if="staffEnabled && (staffTabList.length || activeStaffList.some((s) => s.is_default))">{{ selectedStaffName }}</span>
         </h2>
         <p>{{ rangeLabel }}</p>
       </div>
@@ -1737,7 +1749,7 @@ defineExpose({ reload: load, closeDrawer })
     </div>
 
     <div
-      v-if="staffEnabled && activeStaffList.length"
+      v-if="staffEnabled && staffTabList.length"
       class="staff-tabs"
       role="tablist"
       aria-label="เลือกช่าง"
@@ -1751,7 +1763,7 @@ defineExpose({ reload: load, closeDrawer })
         @click="selectStaff('')"
       >ทั้งร้าน</button>
       <button
-        v-for="s in activeStaffList"
+        v-for="s in staffTabList"
         :key="s.id"
         type="button"
         role="tab"
@@ -1896,7 +1908,9 @@ defineExpose({ reload: load, closeDrawer })
                     class="guest-meta"
                   >
                     <template v-if="membershipPayLabel(bar.item)"> · {{ membershipPayLabel(bar.item) }}</template>
-                    <template v-if="!staffFilter && bar.item.staff_name"> · {{ bar.item.staff_name }}</template>
+                    <template v-if="!staffFilter && bookingStaffLabel(bar.item.staff_name, bar.item.staff_id)">
+                      · {{ bookingStaffLabel(bar.item.staff_name, bar.item.staff_id) }}
+                    </template>
                   </span>
                 </span>
               </span>

@@ -328,6 +328,7 @@ const staffEditTarget = ref(null) // null = add, object = edit
 const staffFormName = ref('')
 const staffFormOptionIds = ref([])
 const staffFormActive = ref(true)
+const staffFormDefault = ref(false)
 const staffFormError = ref('')
 const staffSaving = ref(false)
 const staffDeleteConfirm = ref(null)
@@ -346,6 +347,7 @@ function openStaffForm(target = null) {
   staffFormName.value = target ? target.name : ''
   staffFormOptionIds.value = target ? [...(target.nailoptions?.map(o => o.id) || [])] : []
   staffFormActive.value = target ? target.is_active : true
+  staffFormDefault.value = target ? Boolean(target.is_default) : false
   staffFormError.value = ''
   staffFormVisible.value = true
 }
@@ -362,7 +364,12 @@ async function saveStaffForm() {
   }
   staffSaving.value = true
   try {
-    const payload = { name: staffFormName.value.trim(), nailoption_ids: staffFormOptionIds.value, is_active: staffFormActive.value }
+    const payload = {
+      name: staffFormName.value.trim(),
+      nailoption_ids: staffFormOptionIds.value,
+      is_active: staffFormActive.value,
+      is_default: staffFormDefault.value,
+    }
     if (staffEditTarget.value) {
       await api.patch(`/api/admin/staff/${staffEditTarget.value.id}`, payload)
     } else {
@@ -2423,6 +2430,27 @@ const staffAddShopSlug = ref('default')
 const staffAddSaving = ref(false)
 const staffAddError = ref('')
 
+const grantPointsOpen = ref(false)
+const grantPointsUser = ref(null)
+const grantPointsAmount = ref('')
+const grantPointsSaving = ref(false)
+const grantPointsError = ref('')
+
+const grantCouponOpen = ref(false)
+const grantCouponUserQuery = ref('')
+const grantCouponUserResults = ref([])
+const grantCouponUser = ref(null)
+const grantCouponUserLoading = ref(false)
+const grantCouponOffers = ref([])
+const grantCouponOfferId = ref('')
+const grantCouponCustom = ref(false)
+const grantCouponDiscount = ref(20)
+const grantCouponName = ref('คูปองจากสาขา')
+const grantCouponValidDays = ref('')
+const grantCouponSaving = ref(false)
+const grantCouponError = ref('')
+let grantCouponSearchTimer = 0
+
 const chatSendOpen = ref(false)
 const chatSendUser = ref(null)
 const chatSendBody = ref('')
@@ -2660,6 +2688,141 @@ function editUser(user) {
 function closeUserEdit() {
   userEditOpen.value = false
   userEditItem.value = null
+}
+
+function openGrantPoints(user) {
+  grantPointsUser.value = user
+  grantPointsAmount.value = ''
+  grantPointsError.value = ''
+  grantPointsOpen.value = true
+}
+
+function closeGrantPoints() {
+  if (grantPointsSaving.value) return
+  grantPointsOpen.value = false
+  grantPointsUser.value = null
+}
+
+async function submitGrantPoints() {
+  if (!grantPointsUser.value || grantPointsSaving.value) return
+  const delta = Math.round(Number(grantPointsAmount.value))
+  if (!Number.isInteger(delta) || delta < 1) {
+    grantPointsError.value = 'ใส่จำนวนแต้มอย่างน้อย 1'
+    return
+  }
+  grantPointsSaving.value = true
+  grantPointsError.value = ''
+  message.value = ''
+  errorMessage.value = ''
+  try {
+    const { data } = await api.post(`/api/admin/users/${grantPointsUser.value.id}/grant-points`, { points: delta })
+    const updated = data?.user
+    const idx = users.value.findIndex((u) => u.id === grantPointsUser.value.id)
+    if (idx >= 0 && updated) {
+      users.value[idx] = { ...users.value[idx], total_points: updated.total_points }
+    }
+    message.value = data?.message || 'มอบแต้มแล้ว'
+    closeGrantPoints()
+  } catch (err) {
+    grantPointsError.value = err?.response?.data?.error || 'มอบแต้มไม่สำเร็จ'
+  } finally {
+    grantPointsSaving.value = false
+  }
+}
+
+async function loadGrantCouponOffers() {
+  try {
+    const { data } = await api.get('/api/admin/coupon-offers')
+    grantCouponOffers.value = (data?.offers || []).filter((item) => item.is_active !== false)
+  } catch {
+    grantCouponOffers.value = []
+  }
+}
+
+function scheduleGrantCouponUserSearch() {
+  clearTimeout(grantCouponSearchTimer)
+  grantCouponSearchTimer = window.setTimeout(() => {
+    void searchGrantCouponUsers()
+  }, 320)
+}
+
+async function searchGrantCouponUsers() {
+  const q = grantCouponUserQuery.value.trim()
+  if (!q || q.length < 2) {
+    grantCouponUserResults.value = []
+    return
+  }
+  grantCouponUserLoading.value = true
+  try {
+    const { data } = await api.get('/api/admin/users', { params: { q, limit: 20, offset: 0 } })
+    grantCouponUserResults.value = Array.isArray(data?.users) ? data.users : []
+  } catch {
+    grantCouponUserResults.value = []
+  } finally {
+    grantCouponUserLoading.value = false
+  }
+}
+
+function selectGrantCouponUser(user) {
+  grantCouponUser.value = user
+  grantCouponUserQuery.value = `${user.name}${user.email ? ` · ${user.email}` : ''}`
+  grantCouponUserResults.value = []
+}
+
+async function openGrantCoupon(prefillUser = null) {
+  grantCouponError.value = ''
+  grantCouponUser.value = prefillUser
+  grantCouponUserQuery.value = prefillUser
+    ? `${prefillUser.name}${prefillUser.email ? ` · ${prefillUser.email}` : ''}`
+    : ''
+  grantCouponUserResults.value = []
+  grantCouponOfferId.value = ''
+  grantCouponCustom.value = false
+  grantCouponDiscount.value = 20
+  grantCouponName.value = 'คูปองจากสาขา'
+  grantCouponValidDays.value = ''
+  await loadGrantCouponOffers()
+  if (!grantCouponOfferId.value && grantCouponOffers.value[0]) {
+    grantCouponOfferId.value = grantCouponOffers.value[0].id
+  }
+  grantCouponOpen.value = true
+}
+
+function closeGrantCoupon() {
+  if (grantCouponSaving.value) return
+  grantCouponOpen.value = false
+  grantCouponUser.value = null
+}
+
+async function submitGrantCoupon() {
+  if (!grantCouponUser.value || grantCouponSaving.value) return
+  grantCouponSaving.value = true
+  grantCouponError.value = ''
+  message.value = ''
+  errorMessage.value = ''
+  try {
+    const payload = { user_id: grantCouponUser.value.id }
+    if (grantCouponCustom.value) {
+      payload.discount_percent = Number(grantCouponDiscount.value)
+      payload.offer_name = String(grantCouponName.value || '').trim() || 'คูปองจากสาขา'
+      const days = Math.round(Number(grantCouponValidDays.value))
+      if (Number.isInteger(days) && days > 0) payload.valid_days = days
+    } else {
+      if (!grantCouponOfferId.value) {
+        grantCouponError.value = 'เลือกแบบคูปอง'
+        grantCouponSaving.value = false
+        return
+      }
+      payload.offer_id = grantCouponOfferId.value
+    }
+    const { data } = await api.post('/api/admin/coupons/grant', payload)
+    message.value = data?.message || 'มอบคูปองแล้ว'
+    closeGrantCoupon()
+  } catch (err) {
+    grantCouponError.value = err?.response?.data?.error || 'มอบคูปองไม่สำเร็จ'
+  } finally {
+    grantCouponSaving.value = false
+  }
 }
 
 async function openUserHistory(user) {
@@ -6040,11 +6203,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
     </section>
 
     <section v-show="activeTab === 'bookings'" class="admin-section">
-      <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.length" class="admin-label-grow queue-staff-filter">
+      <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.some((item) => !item.is_default)" class="admin-label-grow queue-staff-filter">
         ดูคิวของ
         <select v-model="bookingQueueStaffId" class="admin-input" @change="onBookingQueueStaffChange">
           <option value="">ทั้งร้าน</option>
-          <option v-for="staff in adminStaffList" :key="staff.id" :value="staff.id">
+          <option v-for="staff in adminStaffList.filter((item) => !item.is_default)" :key="staff.id" :value="staff.id">
             {{ staff.name }}{{ staff.is_active === false ? ' (ปิดรับคิว)' : '' }}
           </option>
         </select>
@@ -6280,11 +6443,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         <p class="muted">ยอดมัดจำ ยอดขายเมมเบอร์ และยอดบริการตามวันในเดือนที่เลือก</p>
       </div>
 
-      <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.length" class="admin-label-grow queue-staff-filter">
+      <label v-if="shopFeaturesStore.staffEnabled && adminStaffList.some((item) => !item.is_default)" class="admin-label-grow queue-staff-filter">
         ดูยอดของ
         <select v-model="revenueStaffId" class="admin-input" @change="loadRevenueSummary">
           <option value="">ทั้งร้าน</option>
-          <option v-for="staff in adminStaffList" :key="`rev-${staff.id}`" :value="staff.id">
+          <option v-for="staff in adminStaffList.filter((item) => !item.is_default)" :key="`rev-${staff.id}`" :value="staff.id">
             {{ staff.name }}{{ staff.is_active === false ? ' (ปิดรับคิว)' : '' }}
           </option>
         </select>
@@ -6770,6 +6933,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             <span :class="s.is_active ? 'badge-active' : 'badge-inactive'">
               {{ s.is_active ? 'เปิดรับคิว' : 'ปิดรับคิว' }}
             </span>
+            <span v-if="s.is_default" class="muted"> · ช่างค่าเริ่มต้น (ปฏิทิน = ทั้งร้าน)</span>
           </div>
           <p class="muted">
             {{ s.nailoptions?.length ? s.nailoptions.map(o => o.option_name).join(', ') : 'ยังไม่ได้กำหนดบริการ' }}
@@ -6826,6 +6990,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </div>
 
           <AdminSwitch v-model="staffFormActive" label="เปิดรับคิว" hint="ปิดแล้วลูกค้าจะไม่เห็นช่างคนนี้" />
+          <AdminSwitch
+            v-model="staffFormDefault"
+            label="ช่างค่าเริ่มต้น"
+            hint="ปฏิทินจองแสดงเป็นทั้งร้าน ลูกค้าไม่ต้องเลือกช่างคนนี้"
+          />
 
           <p v-if="staffFormError" class="alert error">{{ staffFormError }}</p>
 
@@ -6950,9 +7119,15 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       </div>
 
       <div v-show="activeSettingsSection === 'coupon'" id="settings-coupon" class="admin-settings-section">
-      <div class="admin-section-head">
-        <h3>คูปองแลกแต้ม</h3>
-        <p class="muted">สร้างได้หลายแบบ แต่ละแบบกำหนดส่วนลด แต้มที่ใช้ และวันหมดอายุนับจากวันที่ลูกค้าแลก</p>
+      <div class="admin-section-head" style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px">
+        <div>
+          <h3>คูปองแลกแต้ม</h3>
+          <p class="muted">สร้างได้หลายแบบ แต่ละแบบกำหนดส่วนลด แต้มที่ใช้ และวันหมดอายุนับจากวันที่ลูกค้าแลก</p>
+        </div>
+        <button type="button" class="btn primary admin-action-btn" @click="openGrantCoupon()">
+          <i class="ti ti-gift" aria-hidden="true"></i>
+          มอบคูปอง
+        </button>
       </div>
       <AdminSwitch
         v-model="couponManualCompletionPoints"
@@ -7554,9 +7729,12 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       </div>
 
       <div v-show="activeSettingsSection === 'use-coupon'" id="settings-use-coupon" class="admin-settings-section">
-      <div class="admin-section-head">
-        <h3>ใช้คูปอง</h3>
-        <p class="muted">กรอกรหัสคูปองของลูกค้าเพื่อใช้ส่วนลด</p>
+      <div class="admin-section-head" style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px">
+        <div>
+          <h3>ใช้คูปอง</h3>
+          <p class="muted">กรอกรหัสคูปองของลูกค้าเพื่อใช้ส่วนลด</p>
+        </div>
+        <button type="button" class="btn" @click="openGrantCoupon()">มอบคูปอง</button>
       </div>
       <div class="admin-form-row">
         <label class="admin-label-grow">
@@ -8518,6 +8696,8 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <button type="button" class="btn" @click="openSendMessageModal(u)">ส่งข้อความ</button>
           <button type="button" class="btn primary" @click="openAdminChat(u.id)">ไปแชท</button>
           <button type="button" class="btn primary" @click="openUserHistory(u)">ประวัติจอง</button>
+          <button type="button" class="btn" @click="openGrantPoints(u)">มอบแต้ม</button>
+          <button type="button" class="btn" @click="openGrantCoupon(u)">มอบคูปอง</button>
           <button type="button" class="btn" @click="editUser(u)">แก้ไขข้อมูล</button>
           <button
             v-if="canToggleUserAdmin(u)"
@@ -8755,6 +8935,118 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             </button>
             <button type="button" class="btn primary" :disabled="staffAddSaving" @click="saveStaffAdd">
               {{ staffAddSaving ? 'กำลังสร้าง...' : 'สร้างแอดมิน' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="grantPointsOpen"
+        class="booking-edit-backdrop"
+        @click.self="closeGrantPoints"
+      >
+        <div class="booking-edit-modal card" role="dialog" aria-labelledby="grant-points-title">
+          <div class="booking-edit-header">
+            <h3 id="grant-points-title">มอบแต้ม</h3>
+            <button type="button" class="booking-edit-close" aria-label="ปิด" @click="closeGrantPoints">×</button>
+          </div>
+          <p v-if="grantPointsUser" class="muted booking-edit-meta">
+            {{ grantPointsUser.name }} · แต้มปัจจุบัน {{ Number(grantPointsUser.total_points || 0).toLocaleString('th-TH') }}
+          </p>
+          <label class="booking-edit-field">
+            จำนวนแต้มที่มอบเพิ่ม
+            <input
+              v-model.number="grantPointsAmount"
+              type="number"
+              min="1"
+              step="1"
+              class="admin-input"
+              placeholder="เช่น 50"
+            />
+          </label>
+          <p class="muted booking-edit-meta">บวกเข้ายอดแต้มของสาขานี้ ไม่หักจากแต้มอื่น</p>
+          <p v-if="grantPointsError" class="alert error">{{ grantPointsError }}</p>
+          <div class="booking-edit-actions">
+            <button type="button" class="btn" :disabled="grantPointsSaving" @click="closeGrantPoints">ยกเลิก</button>
+            <button type="button" class="btn primary" :disabled="grantPointsSaving" @click="submitGrantPoints">
+              {{ grantPointsSaving ? 'กำลังบันทึก...' : 'มอบแต้ม' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <Teleport to="body">
+      <div
+        v-if="grantCouponOpen"
+        class="booking-edit-backdrop"
+        @click.self="closeGrantCoupon"
+      >
+        <div class="booking-edit-modal card" role="dialog" aria-labelledby="grant-coupon-title">
+          <div class="booking-edit-header">
+            <h3 id="grant-coupon-title">มอบคูปอง</h3>
+            <button type="button" class="booking-edit-close" aria-label="ปิด" @click="closeGrantCoupon">×</button>
+          </div>
+          <p class="muted booking-edit-meta">มอบให้ลูกค้าโดยไม่หักแต้ม · ใช้ได้ที่สาขานี้</p>
+          <label class="booking-edit-field">
+            ลูกค้า
+            <input
+              v-model="grantCouponUserQuery"
+              type="search"
+              class="admin-input"
+              placeholder="ค้นหาชื่อ อีเมล หรือเบอร์โทร"
+              autocomplete="off"
+              @input="grantCouponUser = null; scheduleGrantCouponUserSearch()"
+            />
+          </label>
+          <ul v-if="grantCouponUserResults.length" class="grant-coupon-user-pick">
+            <li v-for="item in grantCouponUserResults" :key="item.id">
+              <button type="button" class="btn" @click="selectGrantCouponUser(item)">
+                {{ item.name }} · {{ item.email || item.provider_id || '-' }}
+              </button>
+            </li>
+          </ul>
+          <p v-else-if="grantCouponUserLoading" class="muted">กำลังค้นหา...</p>
+          <p v-else-if="grantCouponUser" class="muted">เลือก: <strong>{{ grantCouponUser.name }}</strong></p>
+
+          <AdminSwitch v-model="grantCouponCustom" label="กำหนดคูปองเอง" hint="ปิด = เลือกจากแบบคูปองที่สร้างไว้" />
+
+          <template v-if="grantCouponCustom">
+            <label class="booking-edit-field">
+              ชื่อที่แสดง
+              <input v-model="grantCouponName" type="text" class="admin-input" maxlength="80" />
+            </label>
+            <label class="booking-edit-field">
+              ส่วนลด (%)
+              <input v-model.number="grantCouponDiscount" type="number" min="1" max="100" step="1" class="admin-input" />
+            </label>
+            <label class="booking-edit-field">
+              ใช้ได้ (วัน) — ว่าง = ไม่หมดอายุ
+              <input v-model.number="grantCouponValidDays" type="number" min="1" step="1" class="admin-input" />
+            </label>
+          </template>
+          <label v-else class="booking-edit-field">
+            แบบคูปอง
+            <select v-model="grantCouponOfferId" class="admin-input">
+              <option v-if="!grantCouponOffers.length" value="" disabled>ยังไม่มีแบบคูปอง — สร้างด้านบนหรือเปิดกำหนดเอง</option>
+              <option v-for="offer in grantCouponOffers" :key="offer.id" :value="offer.id">
+                {{ offer.name }} · ลด {{ offer.discount_percent }}% · {{ offer.valid_days ? `ใช้ได้ ${offer.valid_days} วัน` : 'ไม่หมดอายุ' }}
+              </option>
+            </select>
+          </label>
+
+          <p v-if="grantCouponError" class="alert error">{{ grantCouponError }}</p>
+          <div class="booking-edit-actions">
+            <button type="button" class="btn" :disabled="grantCouponSaving" @click="closeGrantCoupon">ยกเลิก</button>
+            <button
+              type="button"
+              class="btn primary"
+              :disabled="grantCouponSaving || !grantCouponUser"
+              @click="submitGrantCoupon"
+            >
+              {{ grantCouponSaving ? 'กำลังมอบ...' : 'มอบคูปอง' }}
             </button>
           </div>
         </div>
@@ -10016,6 +10308,22 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .admin-users-load-hint {
   margin: 12px 0 0;
   text-align: center;
+}
+
+.grant-coupon-user-pick {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.grant-coupon-user-pick .btn {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 .admin-push-reminder {
