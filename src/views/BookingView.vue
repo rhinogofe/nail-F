@@ -448,6 +448,9 @@ function stripDaySlotFill(iso) {
 }
 
 const stripDays = computed(() => {
+  // ผูกกับ API สรุปสถานะวัน (สีเขียว/แดง)
+  const _stripAvailability = bookingStore.stripAvailabilityByDate
+  void _stripAvailability
   const items = []
   let cursor = new Date(todayDate)
   while (cursor <= maxBookDate.value) {
@@ -1381,8 +1384,8 @@ onUnmounted(() => {
             <span
               class="day-name"
               :class="{
-                'day-name--slots-open': day.slotFill === 'open' && !day.tintColor,
-                'day-name--slots-full': day.slotFill === 'full' && !day.tintColor,
+                'day-name--slots-open': day.slotFill === 'open',
+                'day-name--slots-full': day.slotFill === 'full',
               }"
             >{{ day.label }}</span>
             <strong class="day-num">{{ day.day }}</strong>
@@ -2027,17 +2030,36 @@ onUnmounted(() => {
 
 .day-name--slots-open {
   color: #1b8f4e;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .day-name--slots-full {
   color: #c62828;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+/* ทับสีโปรโมชันของปุ่มวัน — ตัวย่อวันยังอ่านสถานะว่าง/เต็มได้ */
+.day-pill.has-tint .day-name.day-name--slots-open {
+  color: #0d7a3d;
+}
+
+.day-pill.has-tint .day-name.day-name--slots-full {
+  color: #b71c1c;
 }
 
 .day-pill.active:not(.has-tint) .day-name--slots-open,
 .day-pill.active:not(.has-tint) .day-name--slots-full {
   color: color-mix(in srgb, var(--color-on-primary) 92%, transparent);
+}
+
+.day-pill.has-tint.active .day-name.day-name--slots-open {
+  color: #bbf7d0;
+  text-shadow: 0 0 1px rgba(0, 0, 0, 0.45);
+}
+
+.day-pill.has-tint.active .day-name.day-name--slots-full {
+  color: #fecaca;
+  text-shadow: 0 0 1px rgba(0, 0, 0, 0.45);
 }
 .day-num { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 .day-pill.today:not(.active):not(.has-tint) .day-num { color: var(--color-primary); }
