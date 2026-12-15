@@ -1896,6 +1896,7 @@ function uiFieldHasValue(key) {
 
 function shouldShowUiField(field) {
   if (field?.hideInAdmin) return false
+  if (field?.requiresFeature && !shopFeaturesStore.isEnabled(field.requiresFeature)) return false
   if (!field?.hideWhen) return true
   return !uiFieldHasValue(field.hideWhen)
 }

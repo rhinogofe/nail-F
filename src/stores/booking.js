@@ -31,6 +31,8 @@ export const useBookingStore = defineStore('booking', {
     extraHoursByDate: {},
     dayHoursByDate: {},
     dayClosedByDate: {},
+    /** { [ymd]: 'open' | 'full' } จาก API strip-availability */
+    stripAvailabilityByDate: {},
     /** { [ymd]: { shop: boolean, staffIds: string[] } } */
     dayClosuresByDate: {},
     nailOptions: [],
@@ -59,13 +61,14 @@ export const useBookingStore = defineStore('booking', {
       resolveEffectiveMinGapMinutes(state.bookingMinGapEnabled, state.bookingMinGapMinutes),
   },
   actions: {
-    async fetchByDate(date) {
-      this.loading = true
+    async fetchByDate(date, { silent = false } = {}) {
+      if (!date) return []
+      if (!silent) this.loading = true
       try {
         const { data } = await api.get('/api/bookings', { params: { date } })
         if (Array.isArray(data)) {
           this.bookingsByDate[date] = data
-          this.blocksByDate[date] = []
+          if (!this.blocksByDate[date]) this.blocksByDate[date] = []
           return data
         }
 
@@ -76,8 +79,51 @@ export const useBookingStore = defineStore('booking', {
         }))
         return this.bookingsByDate[date]
       } finally {
-        this.loading = false
+        if (!silent) this.loading = false
       }
+    },
+    async fetchStripAvailability(from, to, staffId) {
+      if (!from || !to) return {}
+      const params = { from, to }
+      if (staffId) params.staff_id = staffId
+      try {
+        const { data } = await api.get('/api/bookings/strip-availability', { params })
+        const days = data?.days && typeof data.days === 'object' ? data.days : {}
+        this.stripAvailabilityByDate = { ...days }
+        return days
+      } catch (err) {
+        if (err?.response?.status === 403) {
+          this.stripAvailabilityByDate = {}
+        }
+        throw err
+      }
+    },
+    async fetchDayHoursRange(from, to, staffId) {
+      if (!from || !to) return []
+      const params = { from, to }
+      if (staffId) params.staff_id = staffId
+      const { data } = await api.get('/api/bookings/day-hours', { params })
+      const next = { ...this.dayHoursByDate }
+      const dateCursor = parseYmd(from)
+      const toDate = parseYmd(to)
+      while (dateCursor <= toDate) {
+        const key = toLocalYmd(dateCursor)
+        next[key] = []
+        dateCursor.setDate(dateCursor.getDate() + 1)
+      }
+      for (const row of data || []) {
+        const key = normalizeDateKey(row.schedule_date)
+        if (!next[key]) next[key] = []
+        next[key].push({
+          ...row,
+          start_hour: Number(row.start_hour),
+          start_minute: Number(row.start_minute ?? 0),
+          end_hour: Number(row.end_hour),
+          end_minute: Number(row.end_minute ?? 0),
+        })
+      }
+      this.dayHoursByDate = next
+      return data
     },
     async fetchBlocksRange(from, to) {
       const { data } = await api.get('/api/bookings/blocks', { params: { from, to } })

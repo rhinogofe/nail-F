@@ -78,6 +78,15 @@ const hasStaff = computed(() => shopFeatures.staffEnabled && staffList.value.len
 /** ร้านมีช่าง → แสดงแถบวันหลังเลือกช่างเท่านั้น */
 const showBookingDateStrip = computed(() => !hasStaff.value || !!selectedStaffId.value)
 
+/** แอดมินหลักเปิดฟังก์ชันให้สาขา → ใช้ทันที */
+const bookingDayStripStatusActive = computed(() => shopFeatures.bookingDayStripStatusEnabled)
+
+const dateNavHintText = computed(() => {
+  const short = ui.get('ui_date_nav_hint', 'ลากเลื่อนหรือกด … เพื่อดูวันถัดไป')
+  if (!bookingDayStripStatusActive.value) return short
+  return `${short} · วันที่สีแดงคิวเต็ม สีเขียวยังมีช่วงที่จองได้`
+})
+
 // bookings ที่กรองตามช่าง → ใช้คำนวณ slot availability
 const bookingsForSlot = computed(() => {
   const all = bookings.value
@@ -104,7 +113,7 @@ async function selectStaff(staffId) {
   selectedOptionIds.value = []
   selectedCategoryId.value = ''
   errorMessage.value = ''
-  bookingStore.$patch({ dayClosedByDate: {}, dayHoursByDate: {} })
+  bookingStore.$patch({ dayClosedByDate: {}, dayHoursByDate: {}, stripAvailabilityByDate: {} })
   try {
     await refreshDayHours()
     if (isFirstStaffSelection && !isDateBookable(selectedDate.value)) {
@@ -112,6 +121,7 @@ async function selectStaff(staffId) {
       if (nextOpen) selectedDate.value = nextOpen
     }
     await loadDate()
+    void prefetchStripAvailability()
     await nextTick()
     scrollActiveDayIntoView('auto')
   } catch {
@@ -431,6 +441,12 @@ function isDateBookable(iso) {
 
 const canShowBookingSlots = computed(() => isDateBookable(selectedDate.value))
 
+function stripDaySlotFill(iso) {
+  if (!showBookingDateStrip.value || !bookingDayStripStatusActive.value) return null
+  const status = bookingStore.stripAvailabilityByDate[iso]
+  return status === 'open' || status === 'full' ? status : null
+}
+
 const stripDays = computed(() => {
   const items = []
   let cursor = new Date(todayDate)
@@ -444,12 +460,31 @@ const stripDays = computed(() => {
         label: weekdayNames[cursor.getDay()],
         isToday: iso === toLocalYmd(todayDate),
         tintColor,
+        slotFill: stripDaySlotFill(iso),
       })
     }
     cursor = addDays(cursor, 1)
   }
   return items
 })
+
+let stripPrefetchToken = 0
+async function prefetchStripAvailability() {
+  if (!showBookingDateStrip.value || !bookingDayStripStatusActive.value) return
+  const token = ++stripPrefetchToken
+  const from = todayYmd()
+  const to = maxBookYmd()
+  const staffId = hasStaff.value ? selectedStaffId.value || undefined : undefined
+  try {
+    await bookingStore.fetchStripAvailability(from, to, staffId)
+    if (token !== stripPrefetchToken) return
+  } catch {
+    /* ปิดฟังก์ชันหรือเน็ต error — แถบวันยังใช้ได้โดยไม่มีสี */
+    if (token === stripPrefetchToken) {
+      bookingStore.stripAvailabilityByDate = {}
+    }
+  }
+}
 
 const slotBuildParams = computed(() => ({
   openHour: bookingStore.shopOpenHour,
@@ -686,6 +721,9 @@ async function loadDate() {
       bookingStore.bookingsByDate[selectedDate.value] = []
       errorMessage.value = ui.get('ui_closed_day_error', 'ช่วงนี้ร้านปิดรับคิวทั้งวัน กรุณาเลือกวันอื่น')
     }
+    if (bookingDayStripStatusActive.value) {
+      void refreshStripAvailabilitySilent()
+    }
   } catch (error) {
     errorMessage.value = error?.response?.data?.error || 'โหลดข้อมูลไม่สำเร็จ'
   }
@@ -751,11 +789,24 @@ async function refreshSlotData() {
   }
 }
 
+async function refreshStripAvailabilitySilent() {
+  if (!showBookingDateStrip.value || !bookingDayStripStatusActive.value) return
+  const from = todayYmd()
+  const to = maxBookYmd()
+  const staffId = hasStaff.value ? selectedStaffId.value || undefined : undefined
+  try {
+    await bookingStore.fetchStripAvailability(from, to, staffId)
+  } catch {
+    /* เงียบ — รอบถัดไปลองใหม่ */
+  }
+}
+
 async function pollCurrentDateLight() {
   if (document.hidden || busy.value) return
   await Promise.all([
     refreshSlotData(),
     refreshDayHours(),
+    refreshStripAvailabilitySilent(),
   ])
 }
 
@@ -771,6 +822,7 @@ async function handleBookingRealtime(event) {
     await Promise.all([
       refreshSlotData(),
       refreshDayHours(),
+      refreshStripAvailabilitySilent(),
     ])
   } finally {
     realtimeRefreshInFlight = false
@@ -1188,6 +1240,14 @@ watch(anySheetOpen, (open, wasOpen) => {
   else unlockBodyScroll()
 })
 
+watch(showBookingDateStrip, (visible) => {
+  if (visible && bookingDayStripStatusActive.value) void prefetchStripAvailability()
+})
+
+watch(bookingDayStripStatusActive, (on) => {
+  if (on && showBookingDateStrip.value) void prefetchStripAvailability()
+})
+
 onActivated(() => {
   resetInteractionBlockers()
   scrollPageToTop()
@@ -1225,6 +1285,7 @@ async function bootstrapBookingPage() {
     ])
     await refreshBlocksAndEnsureSelection(true)
     await loadDate()
+    void prefetchStripAvailability()
     await nextTick()
     updateStripScroll()
     scrollActiveDayIntoView('auto')
@@ -1275,8 +1336,8 @@ onUnmounted(() => {
         </button>
       </div>
       <template v-if="showBookingDateStrip">
-        <p v-if="canGoNext" class="date-nav-hint">
-          {{ ui.get('ui_date_nav_hint', 'ลากเลื่อนหรือกด … เพื่อดูวันถัดไป') }}
+        <p v-if="canGoNext || stripDays.length > 0" class="date-nav-hint">
+          {{ dateNavHintText }}
         </p>
 
         <div class="date-nav">
@@ -1317,7 +1378,13 @@ onUnmounted(() => {
             :aria-pressed="selectedDate === day.iso"
             @click="onDayPillClick(day.iso)"
           >
-            <span class="day-name">{{ day.label }}</span>
+            <span
+              class="day-name"
+              :class="{
+                'day-name--slots-open': day.slotFill === 'open' && !day.tintColor,
+                'day-name--slots-full': day.slotFill === 'full' && !day.tintColor,
+              }"
+            >{{ day.label }}</span>
             <strong class="day-num">{{ day.day }}</strong>
             <span class="day-dot" aria-hidden="true"></span>
           </button>
@@ -1957,6 +2024,21 @@ onUnmounted(() => {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 28%, transparent);
 }
 .day-name { font-size: 10px; color: var(--color-text-muted); font-weight: 500; }
+
+.day-name--slots-open {
+  color: #1b8f4e;
+  font-weight: 600;
+}
+
+.day-name--slots-full {
+  color: #c62828;
+  font-weight: 600;
+}
+
+.day-pill.active:not(.has-tint) .day-name--slots-open,
+.day-pill.active:not(.has-tint) .day-name--slots-full {
+  color: color-mix(in srgb, var(--color-on-primary) 92%, transparent);
+}
 .day-num { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
 .day-pill.today:not(.active):not(.has-tint) .day-num { color: var(--color-primary); }
 .day-pill.active:not(.has-tint) .day-name,
