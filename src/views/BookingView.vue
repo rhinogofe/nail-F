@@ -95,12 +95,26 @@ function refreshDayHours() {
   return bookingStore.fetchDayHoursForDate(selectedDate.value, staffId)
 }
 
-function selectStaff(staffId) {
+async function selectStaff(staffId) {
   if (selectedStaffId.value === staffId) return
+  const isFirstStaffSelection = hasStaff.value && selectedStaffId.value == null
   selectedStaffId.value = staffId
   selectedOptionIds.value = []
   selectedCategoryId.value = ''
-  refreshDayHours().catch(() => null)
+  errorMessage.value = ''
+  bookingStore.$patch({ dayClosedByDate: {}, dayHoursByDate: {} })
+  try {
+    await refreshDayHours()
+    if (isFirstStaffSelection && !isDateBookable(selectedDate.value)) {
+      const nextOpen = findFirstOpenDate(todayDate)
+      if (nextOpen) selectedDate.value = nextOpen
+    }
+    await loadDate()
+    await nextTick()
+    scrollActiveDayIntoView('auto')
+  } catch {
+    /* รอบถัดไปโพลล์ใหม่ */
+  }
 }
 // ─────────────────────────────────────────────────────────────────────────────
 const serviceError = ref('')
@@ -627,7 +641,10 @@ function canBook(slot) {
   })
 }
 
-const selectedStaffDayClosed = computed(() => Boolean(bookingStore.dayClosedByDate[selectedDate.value]))
+const selectedStaffDayClosed = computed(() => {
+  if (hasStaff.value && selectedStaffId.value) return isClosedDay(selectedDate.value)
+  return Boolean(bookingStore.dayClosedByDate[selectedDate.value])
+})
 
 const closedDayMessage = computed(() => {
   if (hasStaff.value && selectedStaffId.value) return 'ช่างคนนี้ไม่รับคิววันนี้'
