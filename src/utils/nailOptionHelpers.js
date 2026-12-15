@@ -64,7 +64,6 @@ export function dayTintStyle(color, { selected = false } = {}) {
     return {
       background: color,
       borderColor: color,
-      color: '#fff',
     }
   }
   return {

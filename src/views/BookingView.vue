@@ -1254,6 +1254,7 @@ watch(bookingDayStripStatusActive, (on) => {
 onActivated(() => {
   resetInteractionBlockers()
   scrollPageToTop()
+  void refreshBookingUiAndStrip()
 })
 
 watch(
@@ -1278,9 +1279,19 @@ function applyDateFromQuery() {
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) selectedDate.value = raw
 }
 
+async function refreshBookingUiAndStrip() {
+  await ui.fetch().catch(() => null)
+  if (bookingDayStripStatusActive.value) {
+    await prefetchStripAvailability()
+  } else {
+    bookingStore.stripAvailabilityByDate = {}
+  }
+}
+
 async function bootstrapBookingPage() {
   try {
     applyDateFromQuery()
+    await ui.fetch().catch(() => null)
     await Promise.all([
       bookingStore.fetchBookingSettings().catch(() => null),
       bookingStore.fetchAllNailOptions().catch(() => null),
@@ -1288,7 +1299,7 @@ async function bootstrapBookingPage() {
     ])
     await refreshBlocksAndEnsureSelection(true)
     await loadDate()
-    void prefetchStripAvailability()
+    await refreshBookingUiAndStrip()
     await nextTick()
     updateStripScroll()
     scrollActiveDayIntoView('auto')
@@ -1999,17 +2010,17 @@ onUnmounted(() => {
   border: 1px solid var(--color-border); background: var(--color-surface-elevated);
   cursor: pointer; transition: background var(--transition), border-color var(--transition), transform var(--transition), box-shadow var(--transition); font-family: inherit;
 }
-.day-pill.has-tint .day-name,
 .day-pill.has-tint .day-num {
-  color: inherit;
+  color: var(--color-primary);
 }
-.day-pill.has-tint.active .day-name,
-.day-pill.has-tint.active .day-num,
-.day-pill.has-tint.active .day-dot {
-  color: var(--color-on-primary);
+.day-pill.has-tint.active .day-num {
+  color: #fff;
+}
+.day-pill.has-tint.active .day-name:not(.day-name--slots-open):not(.day-name--slots-full) {
+  color: #fff;
 }
 .day-pill.has-tint.active .day-dot {
-  background: color-mix(in srgb, var(--color-on-primary) 55%, transparent);
+  background: color-mix(in srgb, #fff 55%, transparent);
 }
 .day-pill:focus-visible {
   outline: 2px solid var(--color-primary);
@@ -2040,11 +2051,11 @@ onUnmounted(() => {
 
 /* ทับสีโปรโมชันของปุ่มวัน — ตัวย่อวันยังอ่านสถานะว่าง/เต็มได้ */
 .day-pill.has-tint .day-name.day-name--slots-open {
-  color: #0d7a3d;
+  color: #0d7a3d !important;
 }
 
 .day-pill.has-tint .day-name.day-name--slots-full {
-  color: #b71c1c;
+  color: #b71c1c !important;
 }
 
 .day-pill.active:not(.has-tint) .day-name--slots-open,
@@ -2053,12 +2064,12 @@ onUnmounted(() => {
 }
 
 .day-pill.has-tint.active .day-name.day-name--slots-open {
-  color: #bbf7d0;
+  color: #bbf7d0 !important;
   text-shadow: 0 0 1px rgba(0, 0, 0, 0.45);
 }
 
 .day-pill.has-tint.active .day-name.day-name--slots-full {
-  color: #fecaca;
+  color: #fecaca !important;
   text-shadow: 0 0 1px rgba(0, 0, 0, 0.45);
 }
 .day-num { font-size: 15px; font-weight: 600; color: var(--color-text-primary); }
