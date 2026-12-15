@@ -75,6 +75,8 @@ const selectedCategoryId = ref('')
 const selectedStaffId = ref(null)
 const staffList = computed(() => bookingStore.staff || [])
 const hasStaff = computed(() => shopFeatures.staffEnabled && staffList.value.length > 0)
+/** ร้านมีช่าง → แสดงแถบวันหลังเลือกช่างเท่านั้น */
+const showBookingDateStrip = computed(() => !hasStaff.value || !!selectedStaffId.value)
 
 // bookings ที่กรองตามช่าง → ใช้คำนวณ slot availability
 const bookingsForSlot = computed(() => {
@@ -1272,65 +1274,65 @@ onUnmounted(() => {
           <span>{{ pointsLabel }}</span>
         </button>
       </div>
-      <p v-if="canGoNext" class="date-nav-hint">
-        {{ ui.get('ui_date_nav_hint', 'ลากเลื่อนหรือกด … เพื่อดูวันถัดไป') }}
-      </p>
+      <template v-if="showBookingDateStrip">
+        <p v-if="canGoNext" class="date-nav-hint">
+          {{ ui.get('ui_date_nav_hint', 'ลากเลื่อนหรือกด … เพื่อดูวันถัดไป') }}
+        </p>
 
-      <div class="date-nav">
-        <button type="button" class="nav-btn" :disabled="!canGoPrev" @click="prevWeek" aria-label="เลื่อนดูวันก่อนหน้า">
-          <i class="ti ti-chevron-left" aria-hidden="true"></i>
-        </button>
-        <span class="month-label">{{ monthLabel }}</span>
-        <button type="button" class="nav-btn" :disabled="!canGoNext" @click="nextWeek" aria-label="เลื่อนดูวันถัดไป">
-          <i class="ti ti-chevron-right" aria-hidden="true"></i>
-        </button>
-      </div>
+        <div class="date-nav">
+          <button type="button" class="nav-btn" :disabled="!canGoPrev" @click="prevWeek" aria-label="เลื่อนดูวันก่อนหน้า">
+            <i class="ti ti-chevron-left" aria-hidden="true"></i>
+          </button>
+          <span class="month-label">{{ monthLabel }}</span>
+          <button type="button" class="nav-btn" :disabled="!canGoNext" @click="nextWeek" aria-label="เลื่อนดูวันถัดไป">
+            <i class="ti ti-chevron-right" aria-hidden="true"></i>
+          </button>
+        </div>
 
-      
-
-      <!-- Day strip -->
-      <div
-        ref="dayStripRef"
-        class="day-strip"
-        :class="{ 'is-dragging': stripDragState.active && stripDragState.moved }"
-        @scroll="updateStripScroll"
-        @pointerdown="onStripPointerDown"
-        @pointermove="onStripPointerMove"
-        @pointerup="onStripPointerUp"
-        @pointercancel="onStripPointerUp"
-      >
-        <button
-          v-for="day in stripDays"
-          :key="day.iso"
-          type="button"
-          class="day-pill"
-          :data-iso="day.iso"
-          :class="{
-            active: selectedDate === day.iso && !day.tintColor,
-            today: day.isToday && selectedDate !== day.iso && !day.tintColor,
-            'has-book': hasBookingOnDay(day.iso),
-            'has-tint': Boolean(day.tintColor),
-          }"
-          :style="dayPillStyle(day)"
-          :aria-label="dayPillAriaLabel(day)"
-          :aria-pressed="selectedDate === day.iso"
-          @click="onDayPillClick(day.iso)"
+        <!-- Day strip -->
+        <div
+          ref="dayStripRef"
+          class="day-strip"
+          :class="{ 'is-dragging': stripDragState.active && stripDragState.moved }"
+          @scroll="updateStripScroll"
+          @pointerdown="onStripPointerDown"
+          @pointermove="onStripPointerMove"
+          @pointerup="onStripPointerUp"
+          @pointercancel="onStripPointerUp"
         >
-          <span class="day-name">{{ day.label }}</span>
-          <strong class="day-num">{{ day.day }}</strong>
-          <span class="day-dot" aria-hidden="true"></span>
-        </button>
-      </div>
+          <button
+            v-for="day in stripDays"
+            :key="day.iso"
+            type="button"
+            class="day-pill"
+            :data-iso="day.iso"
+            :class="{
+              active: selectedDate === day.iso && !day.tintColor,
+              today: day.isToday && selectedDate !== day.iso && !day.tintColor,
+              'has-book': hasBookingOnDay(day.iso),
+              'has-tint': Boolean(day.tintColor),
+            }"
+            :style="dayPillStyle(day)"
+            :aria-label="dayPillAriaLabel(day)"
+            :aria-pressed="selectedDate === day.iso"
+            @click="onDayPillClick(day.iso)"
+          >
+            <span class="day-name">{{ day.label }}</span>
+            <strong class="day-num">{{ day.day }}</strong>
+            <span class="day-dot" aria-hidden="true"></span>
+          </button>
+        </div>
 
-      <p v-if="stripDays.length === 0" class="strip-hint">
-        {{ ui.get('ui_no_open_days', 'ไม่มีวันเปิดรับคิวในช่วงที่เปิดจอง') }}
-      </p>
+        <p v-if="stripDays.length === 0" class="strip-hint">
+          {{ ui.get('ui_no_open_days', 'ไม่มีวันเปิดรับคิวในช่วงที่เปิดจอง') }}
+        </p>
+      </template>
     </header>
 
     <!-- ── BODY ── -->
     <main class="body">
       <div
-        v-if="!canShowBookingSlots"
+        v-if="!canShowBookingSlots && !(hasStaff && !selectedStaffId)"
         class="state-card empty-state"
       >
         <i class="ti ti-calendar-off state-card-icon" aria-hidden="true"></i>
