@@ -7262,7 +7262,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </button>
         </div>
         <p class="muted line-webhook-copy-hint">
-          คัดลอกลิงก์นี้ไปวางใน LINE Developers → Messaging API (ขั้นตอนละเอียดด้านล่าง)
+          คัดลอกลิงก์นี้ไปวางตอนสร้าง Messaging API ใน manager.line.biz (ขั้นตอนที่ 1 ข้อ 4) หรือใน Developers → Messaging API
           <template v-if="lineEffectiveUsesOwnBot"> · บน server จริงต้องเป็น HTTPS ถึงจะ Verify ผ่าน</template>
         </p>
       </div>
@@ -7270,12 +7270,12 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <details class="line-setup-guide">
         <summary>วิธีตั้งค่า OA + Messaging API + Webhook (บอทของร้านเอง)</summary>
         <p class="muted line-setup-intro">
-          ใช้ <strong>manager.line.biz</strong> เริ่มจาก OA ของร้าน แล้วตั้ง Webhook / Token ที่ <strong>LINE Developers</strong>
+          เริ่มที่ <strong>manager.line.biz</strong> (สร้าง Provider + ใส่ Webhook) จากนั้นตั้ง Verify / Token ที่ <strong>LINE Developers</strong>
           · ผูกรับแจ้งจองทำในแอป LINE (ส่ง slug) ไม่ใช่ใน Manager
         </p>
         <p class="line-setup-phase-title">ก่อนเริ่ม — ในหน้านี้</p>
         <ol class="line-setup-steps">
-          <li>กด <strong>คัดลอกลิงก์</strong> Webhook URL ด้านบน เก็บไว้วางในขั้นตอนที่ 2</li>
+          <li>กด <strong>คัดลอกลิงก์</strong> Webhook URL ด้านบน เก็บไว้วางในขั้นตอนที่ 1 ข้อ 4</li>
         </ol>
         <p class="line-setup-phase-title">ขั้นตอนที่ 1 — LINE Official Account Manager</p>
         <ol class="line-setup-steps" start="2">
@@ -7287,25 +7287,28 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <li>เลือก <strong>LINE Official Account</strong> ของสาขา (ที่ลูกค้า add เพื่อน)</li>
           <li>ไปที่ <strong>ตั้งค่า → Messaging API</strong> (หรือเมนูเชื่อม Messaging API)</li>
           <li>
-            ถ้ายังไม่มี Channel — กดเปิดใช้ / ลิงก์ไป LINE Developers แล้ว<strong>สร้าง Provider</strong>
-            (ครั้งแรก) และสร้างหรือผูก <strong>Messaging API channel</strong> กับ OA นี้ให้เสร็จ
+            กดเปิดใช้ / ลิงก์ไปสร้าง — <strong>สร้าง Provider</strong> (ครั้งแรก) และสร้างหรือผูก
+            <strong>Messaging API channel</strong> กับ OA นี้ให้เสร็จ — พอสร้างเสร็จจะมีช่องให้ตั้งค่า Webhook:
+            วาง <strong>Webhook URL</strong> ที่คัดลอกจากปุ่มด้านบนหน้านี้ แล้วเปิด <strong>Use webhook</strong> เป็น
+            <strong>ON</strong> (ถ้ามีสวิตช์ในหน้านี้)
           </li>
           <li>
             <strong>ลิงก์ Add friend</strong> (ถ้าต้องการ) — คัดลอกจาก Manager หรือหน้า OA ไปใส่แอดมิน →
             <em>ลิงก์ LINE (เปิดแชท)</em> / หน้าที่อยู่ร้าน
           </li>
         </ol>
-        <p class="line-setup-phase-title">ขั้นตอนที่ 2 — เปิด Webhook ใน LINE Developers</p>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 2 — ตรวจ Webhook และ Token ใน LINE Developers</p>
         <ol class="line-setup-steps" start="7">
           <li>
             เข้า
             <a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers</a>
+            (หรือเปิดจากลิงก์ใน Manager หลังสร้าง Channel)
           </li>
           <li>เลือก <strong>Provider</strong> ที่ผูกกับ OA ของสาขานี้</li>
           <li>เลือก <strong>Channel</strong> (Messaging API) ของ OA</li>
-          <li>แท็บ <strong>Messaging API</strong></li>
-          <li>หา <strong>Use webhook</strong> → เปิดเป็น <strong>ON</strong></li>
-          <li>วาง <strong>Webhook URL</strong> ที่คัดลอกจากหน้านี้ → กด <strong>Verify</strong> ตรวจการเชื่อมต่อ</li>
+          <li>แท็บ <strong>Messaging API</strong> — ตรวจว่า <strong>Webhook URL</strong> ตรงกับที่คัดลอกจากหน้านี้</li>
+          <li>หา <strong>Use webhook</strong> → เปิดเป็น <strong>ON</strong> (ถ้ายังไม่เปิด)</li>
+          <li>กด <strong>Verify</strong> ตรวจการเชื่อมต่อ (ต้องใส่ Channel Secret ในแอดมินด้านล่างก่อน หรือ Verify อีกครั้งหลังใส่ Secret)</li>
           <li>ถ้ารับแจ้งในกลุ่มทีม → เปิด <strong>Allow bot to join group chats</strong></li>
         </ol>
         <table class="line-setup-credentials">
