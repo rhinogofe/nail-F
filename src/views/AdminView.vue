@@ -7262,7 +7262,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </button>
         </div>
         <p class="muted line-webhook-copy-hint">
-          คัดลอกลิงก์นี้ไปวางตอนสร้าง Messaging API ใน manager.line.biz (ขั้นตอนที่ 1 ข้อ 4) หรือใน Developers → Messaging API
+          คัดลอกลิงก์นี้ในขั้นตอนที่ 1 ข้อ 5 → วางใน Manager (ข้อ 6) → จากนั้นไป Developers ตามขั้นตอนที่ 2
           <template v-if="lineEffectiveUsesOwnBot"> · บน server จริงต้องเป็น HTTPS ถึงจะ Verify ผ่าน</template>
         </p>
       </div>
@@ -7270,46 +7270,51 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <details class="line-setup-guide">
         <summary>วิธีตั้งค่า OA + Messaging API + Webhook (บอทของร้านเอง)</summary>
         <p class="muted line-setup-intro">
-          เริ่มที่ <strong>manager.line.biz</strong> (สร้าง Provider + ใส่ Webhook) จากนั้นตั้ง Verify / Token ที่ <strong>LINE Developers</strong>
+          ลำดับจริง: <strong>Manager</strong> → Messaging API → <strong>สร้าง Provider</strong> → วาง Webhook →
+          <strong>Developers</strong> เลือก Provider → Channel Messaging API → เช็ค Webhook → เปิด Use webhook → เอา Token/Secret
           · ผูกรับแจ้งจองทำในแอป LINE (ส่ง slug) ไม่ใช่ใน Manager
         </p>
-        <p class="line-setup-phase-title">ก่อนเริ่ม — ในหน้านี้</p>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 1 — Manager (สร้าง Provider + วาง Webhook)</p>
         <ol class="line-setup-steps">
-          <li>กด <strong>คัดลอกลิงก์</strong> Webhook URL ด้านบน เก็บไว้วางในขั้นตอนที่ 1 ข้อ 4</li>
-        </ol>
-        <p class="line-setup-phase-title">ขั้นตอนที่ 1 — LINE Official Account Manager</p>
-        <ol class="line-setup-steps" start="2">
           <li>
             เข้า
             <a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">manager.line.biz</a>
             แล้วล็อกอินบัญชีที่เป็นแอดมิน OA
           </li>
           <li>เลือก <strong>LINE Official Account</strong> ของสาขา (ที่ลูกค้า add เพื่อน)</li>
-          <li>ไปที่ <strong>ตั้งค่า → Messaging API</strong> (หรือเมนูเชื่อม Messaging API)</li>
+          <li>ไปที่ <strong>ตั้งค่า → Messaging API</strong></li>
           <li>
-            กดเปิดใช้ / ลิงก์ไปสร้าง — <strong>สร้าง Provider</strong> (ครั้งแรก) และสร้างหรือผูก
-            <strong>Messaging API channel</strong> กับ OA นี้ให้เสร็จ — พอสร้างเสร็จจะมีช่องให้ตั้งค่า Webhook:
-            วาง <strong>Webhook URL</strong> ที่คัดลอกจากปุ่มด้านบนหน้านี้ แล้วเปิด <strong>Use webhook</strong> เป็น
-            <strong>ON</strong> (ถ้ามีสวิตช์ในหน้านี้)
+            <strong>สร้าง Provider</strong> (ครั้งแรก) ให้เสร็จ — ไม่มีขั้นสร้าง Channel แยกในหน้านี้
+            พอเสร็จจะมีช่องให้กรอก <strong>Webhook URL</strong>
           </li>
-          <li>
-            <strong>ลิงก์ Add friend</strong> (ถ้าต้องการ) — คัดลอกจาก Manager หรือหน้า OA ไปใส่แอดมิน →
-            <em>ลิงก์ LINE (เปิดแชท)</em> / หน้าที่อยู่ร้าน
-          </li>
+          <li>สลับมาหน้าแอดมิน Nail นี้ → กด <strong>คัดลอกลิงก์</strong> Webhook ด้านบน</li>
+          <li>กลับ Manager → วาง <strong>Webhook URL</strong> → บันทึก แล้วไป <strong>LINE Developers</strong> ต่อขั้นตอนที่ 2</li>
         </ol>
-        <p class="line-setup-phase-title">ขั้นตอนที่ 2 — ตรวจ Webhook และ Token ใน LINE Developers</p>
+        <p class="muted line-setup-preface">
+          <strong>ลิงก์ Add friend</strong> (ถ้าต้องการ) — คัดลอกจาก Manager หรือหน้า OA ไปใส่แอดมิน →
+          <em>ลิงก์ LINE (เปิดแชท)</em> / หน้าที่อยู่ร้าน
+        </p>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 2 — LINE Developers (หลังวาง Webhook ใน Manager)</p>
         <ol class="line-setup-steps" start="7">
           <li>
             เข้า
             <a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers</a>
-            (หรือเปิดจากลิงก์ใน Manager หลังสร้าง Channel)
           </li>
-          <li>เลือก <strong>Provider</strong> ที่ผูกกับ OA ของสาขานี้</li>
-          <li>เลือก <strong>Channel</strong> (Messaging API) ของ OA</li>
-          <li>แท็บ <strong>Messaging API</strong> — ตรวจว่า <strong>Webhook URL</strong> ตรงกับที่คัดลอกจากหน้านี้</li>
-          <li>หา <strong>Use webhook</strong> → เปิดเป็น <strong>ON</strong> (ถ้ายังไม่เปิด)</li>
-          <li>กด <strong>Verify</strong> ตรวจการเชื่อมต่อ (ต้องใส่ Channel Secret ในแอดมินด้านล่างก่อน หรือ Verify อีกครั้งหลังใส่ Secret)</li>
+          <li>เลือก <strong>Provider</strong> ที่สร้างในขั้นตอนที่ 1</li>
+          <li>เลือก <strong>Channel</strong> ประเภท <strong>Messaging API</strong> (ของ OA สาขานี้)</li>
+          <li>
+            แท็บ <strong>Messaging API</strong> — จะเห็น <strong>Webhook URL</strong> ที่ผูกจาก Manager
+            ตรวจว่าตรงกับลิงก์ที่คัดลอกจากแอดมิน Nail
+          </li>
+          <li>เปิด <strong>Use webhook</strong> เป็น <strong>ON</strong> → บันทึก</li>
+          <li>
+            กด <strong>Verify</strong> (ใส่ Channel Secret ในแอดมินด้านล่างก่อน หรือ Verify อีกครั้งหลังใส่ Secret)
+          </li>
           <li>ถ้ารับแจ้งในกลุ่มทีม → เปิด <strong>Allow bot to join group chats</strong></li>
+          <li>
+            หา <strong>Channel access token</strong> (แท็บ Messaging API → Issue) และ
+            <strong>Channel secret</strong> (แท็บ Basic settings) ตามตารางด้านล่าง → ไปขั้นตอนที่ 3
+          </li>
         </ol>
         <table class="line-setup-credentials">
           <thead>
@@ -7330,7 +7335,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </tbody>
         </table>
         <p class="line-setup-phase-title">ขั้นตอนที่ 3 — บันทึกในระบบจอง + ทดสอบ</p>
-        <ol class="line-setup-steps" start="14">
+        <ol class="line-setup-steps" start="16">
           <li>วาง Token + Secret ในช่องด้านล่างหน้านี้แล้วบันทึก</li>
           <li>เปิดสวิตช์แจ้งเตือนคิว LINE (ถ้ายังปิดอยู่)</li>
           <li>
@@ -13040,6 +13045,12 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
 .line-setup-intro {
   margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.line-setup-preface {
+  margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.45;
 }
