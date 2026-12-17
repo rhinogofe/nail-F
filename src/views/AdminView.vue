@@ -7262,31 +7262,83 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           </button>
         </div>
         <p class="muted line-webhook-copy-hint">
-          LINE Developers → แท็บ Messaging API → เปิด Use webhook → วาง URL นี้
-          <template v-if="lineEffectiveUsesOwnBot"> · บน server จริงต้องเป็น HTTPS (localhost ใช้ทดสอบในเครื่อง)</template>
+          คัดลอกลิงก์นี้ไปวางใน LINE Developers → Messaging API (ขั้นตอนละเอียดด้านล่าง)
+          <template v-if="lineEffectiveUsesOwnBot"> · บน server จริงต้องเป็น HTTPS ถึงจะ Verify ผ่าน</template>
         </p>
       </div>
 
       <details class="line-setup-guide">
-        <summary>วิธีเอา Channel Access Token, Channel Secret และลิงก์ LINE (บอทของร้านเอง)</summary>
+        <summary>วิธีตั้งค่า OA + Messaging API + Webhook (บอทของร้านเอง)</summary>
+        <p class="muted line-setup-intro">
+          ใช้ <strong>manager.line.biz</strong> เริ่มจาก OA ของร้าน แล้วตั้ง Webhook / Token ที่ <strong>LINE Developers</strong>
+          · ผูกรับแจ้งจองทำในแอป LINE (ส่ง slug) ไม่ใช่ใน Manager
+        </p>
+        <p class="line-setup-phase-title">ก่อนเริ่ม — ในหน้านี้</p>
         <ol class="line-setup-steps">
+          <li>กด <strong>คัดลอกลิงก์</strong> Webhook URL ด้านบน เก็บไว้วางในขั้นตอนที่ 2</li>
+        </ol>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 1 — LINE Official Account Manager</p>
+        <ol class="line-setup-steps" start="2">
           <li>
-            เปิด <a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers Console</a>
-            แล้วเลือก Provider ของร้าน (หรือสร้างใหม่)
+            เข้า
+            <a href="https://manager.line.biz/" target="_blank" rel="noopener noreferrer">manager.line.biz</a>
+            แล้วล็อกอินบัญชีที่เป็นแอดมิน OA
           </li>
-          <li>สร้างหรือเลือก <strong>Messaging API channel</strong> ที่ผูกกับ LINE Official Account ที่ลูกค้ารู้จัก</li>
-          <li>แท็บ <strong>Messaging API</strong> → กด <strong>Issue</strong> ที่ Channel access token (long-lived) แล้วคัดลอกมาวางช่อง Token ด้านล่าง</li>
-          <li>แท็บ <strong>Basic settings</strong> → คัดลอก <strong>Channel secret</strong> (ประมาณ 32 ตัวอักษร) มาวางช่อง Secret</li>
-          <li>แท็บ <strong>Messaging API</strong> → เปิด <strong>Use webhook</strong> แล้วกด <strong>คัดลอกลิงก์</strong> ในช่อง Webhook URL ด้านบน ไปวาง (บน server จริงต้องเป็น HTTPS)</li>
-          <li>ถ้าจะรับแจ้งเตือนในกลุ่มทีมร้าน → เปิด <strong>Allow bot to join group chats</strong> (กลุ่มมี OA ได้แค่ 1 ตัว)</li>
+          <li>เลือก <strong>LINE Official Account</strong> ของสาขา (ที่ลูกค้า add เพื่อน)</li>
+          <li>ไปที่ <strong>ตั้งค่า → Messaging API</strong> (หรือเมนูเชื่อม Messaging API)</li>
           <li>
-            <strong>ลิงก์ให้ลูกค้า add เพื่อน</strong> — ใน LINE Official Account Manager หรือหน้า OA → คัดลอกลิงก์เพิ่มเพื่อน ไปใส่ที่ตั้งค่าร้าน →
-            <em>ลิงก์ LINE (เปิดแชท — หน้าชำระเงิน)</em> และหน้าที่อยู่ร้าน
+            ถ้ายังไม่มี Channel — กดเปิดใช้ / ลิงก์ไป LINE Developers แล้ว<strong>สร้าง Provider</strong>
+            (ครั้งแรก) และสร้างหรือผูก <strong>Messaging API channel</strong> กับ OA นี้ให้เสร็จ
           </li>
-          <li>บันทึก Token/Secret ด้านล่าง → เปิดแจ้งเตือนคิว → ทีมร้านทดสอบส่ง slug ผูกแจ้ง / ลูกค้าทดสอบส่งเบอร์</li>
+          <li>
+            <strong>ลิงก์ Add friend</strong> (ถ้าต้องการ) — คัดลอกจาก Manager หรือหน้า OA ไปใส่แอดมิน →
+            <em>ลิงก์ LINE (เปิดแชท)</em> / หน้าที่อยู่ร้าน
+          </li>
+        </ol>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 2 — เปิด Webhook ใน LINE Developers</p>
+        <ol class="line-setup-steps" start="7">
+          <li>
+            เข้า
+            <a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers</a>
+          </li>
+          <li>เลือก <strong>Provider</strong> ที่ผูกกับ OA ของสาขานี้</li>
+          <li>เลือก <strong>Channel</strong> (Messaging API) ของ OA</li>
+          <li>แท็บ <strong>Messaging API</strong></li>
+          <li>หา <strong>Use webhook</strong> → เปิดเป็น <strong>ON</strong></li>
+          <li>วาง <strong>Webhook URL</strong> ที่คัดลอกจากหน้านี้ → กด <strong>Verify</strong> ตรวจการเชื่อมต่อ</li>
+          <li>ถ้ารับแจ้งในกลุ่มทีม → เปิด <strong>Allow bot to join group chats</strong></li>
+        </ol>
+        <table class="line-setup-credentials">
+          <thead>
+            <tr>
+              <th scope="col">ค่าที่ต้องใส่ในแอดมินด้านล่าง</th>
+              <th scope="col">หาได้ที่</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Channel Access Token</td>
+              <td>LINE Developers → Messaging API → <strong>Issue</strong> (long-lived)</td>
+            </tr>
+            <tr>
+              <td>Channel Secret</td>
+              <td>LINE Developers → <strong>Basic settings</strong> → Channel secret</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="line-setup-phase-title">ขั้นตอนที่ 3 — บันทึกในระบบจอง + ทดสอบ</p>
+        <ol class="line-setup-steps" start="14">
+          <li>วาง Token + Secret ในช่องด้านล่างหน้านี้แล้วบันทึก</li>
+          <li>เปิดสวิตช์แจ้งเตือนคิว LINE (ถ้ายังปิดอยู่)</li>
+          <li>
+            ทีมร้าน: เปิดแอป LINE → add เพื่อน OA → ส่ง slug สาขา
+            <code>{{ shopSlug }}</code> เพื่อผูกรับแจ้งจอง
+          </li>
+          <li>ลูกค้า: add OA แล้วส่ง <strong>เบอร์ที่ล็อกอิน</strong> เพื่อดูคิว (ทดสอบหลังผูกทีม)</li>
         </ol>
         <p class="muted line-setup-note">
-          โหมดบอทกลาง: ไม่ต้องกรอก Token/Secret ที่สาขา — ใช้บอทกลาง + slug เท่านั้น · ลูกค้าพิมพ์เบอร์ดูคิวใช้ได้เฉพาะ<strong>บอทของร้านเอง</strong>
+          โหมดบอทกลาง: ไม่ต้องทำขั้นตอน 1–2 ที่สาขา — ทักบอทกลาง + slug เท่านั้น
+          · ลูกค้าพิมพ์เบอร์ดูคิวใน LINE ใช้ได้เฉพาะ<strong>บอทของร้านเอง</strong>
         </p>
       </details>
       <div v-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="shop-hours-preview" style="margin-bottom:12px">
@@ -7449,7 +7501,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         </label>
       </div>
       <p v-if="lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
-        Token จาก Messaging API → Issue · Secret จาก Basic settings → Channel secret · Webhook ใช้ลิงก์จากปุ่มคัดลอกด้านบน
+        เริ่มที่ manager.line.biz → Messaging API แล้วตั้ง Webhook + Token ที่ LINE Developers (ดูขั้นตอนในกล่องด้านบน)
       </p>
       <p v-else-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
         หลังทักบอทแล้วส่ง slug ผูกแล้ว รีเฟรชหน้านี้เพื่อดู User/Group ID · ร้าน Premium ให้แอดมินหลักเปิด “ใช้ LINE Bot ของร้านเอง” ด้านบน
@@ -12981,6 +13033,39 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
 .line-setup-note {
   margin: 12px 0 0;
+}
+
+.line-setup-intro {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.line-setup-phase-title {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.line-setup-credentials {
+  width: 100%;
+  margin: 12px 0 0;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.line-setup-credentials th,
+.line-setup-credentials td {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.line-setup-credentials th {
+  background: var(--color-surface-muted);
+  font-weight: 600;
 }
 
 .line-webhook-copy {
