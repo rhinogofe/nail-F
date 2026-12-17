@@ -7252,7 +7252,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         </article>
       </div>
 
-      <div class="line-webhook-copy">
+      <div v-if="lineEffectiveUsesOwnBot" class="line-webhook-copy">
         <span class="line-webhook-copy-label">Webhook URL สำหรับวางใน LINE</span>
         <div class="line-webhook-copy-row">
           <code class="line-webhook-copy-url">{{ activeLineWebhookCopyUrl }}</code>
