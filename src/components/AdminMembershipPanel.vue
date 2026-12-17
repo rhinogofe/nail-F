@@ -1,8 +1,44 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import api from '../api/axios'
+import AdminCalendarStatChips from './AdminCalendarStatChips.vue'
 import { useShopRoute } from '../composables/useShopRoute'
 import { useShopRealtime } from '../composables/useShopRealtime'
+
+const thMonths = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']
+const serviceWeekdays = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส']
+
+function todayYmd() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function todayYm() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function buildCalendarWeeks(monthYm) {
+  const [y, m] = monthYm.split('-').map(Number)
+  const lastDay = new Date(y, m, 0).getDate()
+  const startPad = new Date(y, m - 1, 1).getDay()
+  const weeks = []
+  let week = Array.from({ length: startPad }, () => null)
+
+  for (let day = 1; day <= lastDay; day++) {
+    const iso = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    week.push({ day, iso, isToday: iso === todayYmd() })
+    if (week.length === 7) {
+      weeks.push(week)
+      week = []
+    }
+  }
+  if (week.length) {
+    while (week.length < 7) week.push(null)
+    weeks.push(week)
+  }
+  return weeks
+}
 
 const { shopSlug } = useShopRoute()
 
@@ -25,6 +61,13 @@ const gift = ref(emptyGift())
 const members = ref([])
 const memberQuery = ref('')
 const memberLoading = ref(false)
+
+const usageMonth = ref(todayYm())
+const usageDaySummary = ref({})
+const usageMonthVisitCount = ref(0)
+const usageMonthCreditQueueCount = ref(0)
+const usageMonthCreditsUsed = ref(0)
+const usageLoading = ref(false)
 
 function emptyForm() {
   return { name: '', kind: 'visits', price: 0, quantity: 10, valid_days: '', is_active: true }
@@ -99,6 +142,100 @@ async function loadSlipPreviews(list) {
   slipUrls.value = next
 }
 
+const usageMonthLabel = computed(() => {
+  const [y, m] = usageMonth.value.split('-').map(Number)
+  return `${thMonths[m - 1]} ${y + 543}`
+})
+
+const usageCalendarWeeks = computed(() => buildCalendarWeeks(usageMonth.value))
+
+const usageLegendItems = [
+  { key: 'visits', icon: 'ti-ticket', title: 'คิวครั้ง', tone: 'primary' },
+  { key: 'credits', icon: 'ti-coin', title: 'เครดิตใช้', tone: 'warning' },
+]
+
+function usageDayStats(iso) {
+  return usageDaySummary.value[iso] || {
+    visit_count: 0,
+    credit_queue_count: 0,
+    credits_used: 0,
+  }
+}
+
+function usageDayHasData(iso) {
+  const stats = usageDayStats(iso)
+  return stats.visit_count > 0 || stats.credit_queue_count > 0 || stats.credits_used > 0
+}
+
+function formatUsageCount(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  return n.toLocaleString('th-TH')
+}
+
+function formatUsageCreditsCell(value) {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 10000) return `${Math.round(n / 1000)}k`
+  if (n >= 1000) {
+    const k = n / 1000
+    return Number.isInteger(k) ? `${k}k` : `${k.toFixed(1).replace(/\.0$/, '')}k`
+  }
+  return n.toLocaleString('th-TH')
+}
+
+function usageDayChipItems(iso) {
+  const stats = usageDayStats(iso)
+  return [
+    {
+      key: 'visits',
+      icon: 'ti-ticket',
+      value: stats.visit_count,
+      text: formatUsageCount(stats.visit_count),
+      title: `คิวเมมเบอร์ครั้ง ${formatUsageCount(stats.visit_count)} คิว`,
+      tone: 'primary',
+    },
+    {
+      key: 'credits',
+      icon: 'ti-coin',
+      value: stats.credits_used,
+      text: formatUsageCreditsCell(stats.credits_used),
+      title: `เครดิตใช้ ${formatUsageCount(stats.credits_used)}`,
+      tone: 'warning',
+    },
+  ]
+}
+
+function shiftUsageMonth(delta) {
+  const [y, m] = usageMonth.value.split('-').map(Number)
+  const d = new Date(y, m - 1 + delta, 1)
+  usageMonth.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  void loadUsageSummary()
+}
+
+async function loadUsageSummary() {
+  if (!props.active) return
+  usageLoading.value = true
+  try {
+    const { data } = await api.get('/api/admin/membership/usage-summary', {
+      params: { month: usageMonth.value },
+    })
+    const map = {}
+    for (const row of data?.days || []) map[row.date] = row
+    usageDaySummary.value = map
+    usageMonthVisitCount.value = Number(data?.month_visit_count) || 0
+    usageMonthCreditQueueCount.value = Number(data?.month_credit_queue_count) || 0
+    usageMonthCreditsUsed.value = Number(data?.month_credits_used) || 0
+  } catch {
+    usageDaySummary.value = {}
+    usageMonthVisitCount.value = 0
+    usageMonthCreditQueueCount.value = 0
+    usageMonthCreditsUsed.value = 0
+  } finally {
+    usageLoading.value = false
+  }
+}
+
 async function loadAll() {
   if (!props.active) return
   loading.value = true
@@ -111,6 +248,7 @@ async function loadAll() {
     packages.value = packageRes.data?.packages || []
     orders.value = orderRes.data?.orders || []
     await loadSlipPreviews(orders.value)
+    await loadUsageSummary()
   } catch (err) {
     errorMessage.value = err?.response?.data?.error || 'โหลดเมมเบอร์ไม่สำเร็จ'
   } finally {
@@ -280,7 +418,9 @@ useShopRealtime({
   shopSlug,
   auth: true,
   onChange: (event) => {
-    if (event?.type === 'membership_slip' && props.active) void loadAll()
+    if (!props.active) return
+    if (event?.type === 'membership_slip') void loadAll()
+    if (event?.type === 'booking' || event?.type === 'completed') void loadUsageSummary()
   },
 })
 
@@ -304,6 +444,70 @@ onUnmounted(clearSlipUrls)
     </div>
     <p v-if="errorMessage && !formOpen && !giftOpen" class="note warn">{{ errorMessage }}</p>
     <p v-if="notice" class="note ok">{{ notice }}</p>
+
+    <section class="block usage-block">
+      <div class="block-head">
+        <h4>การใช้เมมเบอร์รายเดือน</h4>
+      </div>
+      <p class="muted usage-hint">คิวที่จ่ายด้วยเมมเบอร์ (ทำเสร็จแล้ว) แยกแบบครั้งกับเครดิต</p>
+
+      <div class="usage-cal-nav">
+        <button type="button" class="btn usage-cal-nav-btn" :disabled="loading" @click="shiftUsageMonth(-1)" aria-label="เดือนก่อนหน้า">
+          <i class="ti ti-chevron-left" aria-hidden="true"></i>
+        </button>
+        <span class="usage-cal-month">{{ usageMonthLabel }}</span>
+        <button type="button" class="btn usage-cal-nav-btn" :disabled="loading" @click="shiftUsageMonth(1)" aria-label="เดือนถัดไป">
+          <i class="ti ti-chevron-right" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div v-if="usageLoading && !loading" class="muted load-line">กำลังโหลดปฏิทิน…</div>
+
+      <template v-else>
+        <div class="usage-cal-weekdays">
+          <span v-for="wd in serviceWeekdays" :key="`usage-wd-${wd}`" class="usage-cal-wd">{{ wd }}</span>
+        </div>
+        <div class="usage-cal-grid">
+          <div v-for="(week, wi) in usageCalendarWeeks" :key="`usage-week-${wi}`" class="usage-cal-week">
+            <div
+              v-for="(cell, ci) in week"
+              :key="`usage-${wi}-${ci}`"
+              class="usage-cal-day"
+              :class="{
+                empty: !cell,
+                today: cell?.isToday,
+                'has-usage': cell && usageDayHasData(cell.iso),
+              }"
+            >
+              <span v-if="cell" class="usage-cal-num">{{ cell.day }}</span>
+              <AdminCalendarStatChips
+                v-if="cell && usageDayHasData(cell.iso)"
+                :items="usageDayChipItems(cell.iso)"
+              />
+            </div>
+          </div>
+        </div>
+        <div class="usage-cal-legend" role="group" aria-label="คำอธิบายปฏิทินเมมเบอร์">
+          <AdminCalendarStatChips legend :items="usageLegendItems" />
+        </div>
+        <div class="usage-month-summary">
+          <div class="usage-summary-item">
+            <i class="ti ti-ticket" aria-hidden="true"></i>
+            <div>
+              <span class="usage-summary-label">คิวเมมเบอร์ครั้ง</span>
+              <strong>{{ usageMonthVisitCount.toLocaleString('th-TH') }} คิว</strong>
+            </div>
+          </div>
+          <div class="usage-summary-item">
+            <i class="ti ti-coin" aria-hidden="true"></i>
+            <div>
+              <span class="usage-summary-label">คิวเมมเบอร์เครดิต</span>
+              <strong>{{ usageMonthCreditQueueCount.toLocaleString('th-TH') }} คิว · {{ usageMonthCreditsUsed.toLocaleString('th-TH') }} เครดิต</strong>
+            </div>
+          </div>
+        </div>
+      </template>
+    </section>
 
     <p v-if="loading" class="muted load-line">กำลังโหลดเมมเบอร์…</p>
 
@@ -464,6 +668,86 @@ onUnmounted(clearSlipUrls)
 
 <style scoped>
 .member-admin { display: flex; flex-direction: column; gap: 20px; }
+.usage-hint { margin: -4px 0 8px; font-size: 13px; }
+.usage-cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.usage-cal-nav-btn {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+}
+.usage-cal-month {
+  min-width: 160px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 700;
+}
+.usage-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.usage-cal-wd {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+.usage-cal-grid { display: flex; flex-direction: column; gap: 4px; }
+.usage-cal-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.usage-cal-day {
+  min-height: 58px;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-elevated);
+  padding: 6px 2px;
+}
+.usage-cal-day.empty { border: none; background: transparent; min-height: 0; }
+.usage-cal-day.today { border-color: var(--color-primary); }
+.usage-cal-day.has-usage {
+  background: color-mix(in srgb, var(--color-primary) 8%, var(--color-surface-elevated));
+}
+.usage-cal-num {
+  display: block;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+}
+.usage-cal-legend { margin-top: 8px; }
+.usage-month-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.usage-summary-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-primary) 6%, #fff);
+}
+.usage-summary-item i { font-size: 20px; color: var(--color-primary); margin-top: 2px; }
+.usage-summary-label {
+  display: block;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-bottom: 2px;
+}
+.usage-summary-item strong { font-size: 15px; font-variant-numeric: tabular-nums; }
 .member-head {
   display: flex;
   justify-content: space-between;

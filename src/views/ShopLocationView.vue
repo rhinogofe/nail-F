@@ -9,6 +9,7 @@ import { useUiSettingsStore } from '../stores/uiSettings'
 import { useShopRoute } from '../composables/useShopRoute'
 import { useShopRealtime } from '../composables/useShopRealtime'
 import { hasShopMapUrl, normalizeMapIframeUrl, resolveShopMapEmbedUrl } from '../utils/shopMapEmbed'
+import { isShopLineChatConfigured, normalizeLineChatUrl } from '../utils/shopLineChat'
 
 const ui = useUiSettingsStore()
 const router = useRouter()
@@ -23,6 +24,9 @@ const openMapsLabel = computed(() => ui.get('ui_shop_open_maps_btn', 'เปิ�
 const mapUrl = computed(() => String(ui.get('ui_shop_map_url', '')).trim())
 const addressDetail = computed(() => String(ui.get('ui_shop_address_detail', '')).trim())
 const hasMap = computed(() => hasShopMapUrl(mapUrl.value))
+const lineChatUrl = computed(() => normalizeLineChatUrl(ui.get('ui_line_chat_url', 'https://line.me')))
+const lineContactLabel = computed(() => ui.get('ui_profile_line_label', 'ติดต่อร้านทาง LINE'))
+const showLineContact = computed(() => isShopLineChatConfigured(lineChatUrl.value))
 
 function uiSettingsReadyForShop() {
   return ui.loadedForSlug === shopSlug.value
@@ -128,6 +132,11 @@ function openMaps() {
   if (!mapUrl.value) return
   window.open(mapUrl.value, '_blank', 'noopener,noreferrer')
 }
+
+function openLineChat() {
+  if (!showLineContact.value) return
+  window.open(lineChatUrl.value, '_blank', 'noopener,noreferrer')
+}
 </script>
 
 <template>
@@ -183,6 +192,11 @@ function openMaps() {
         </h2>
         <p class="address-text">{{ addressDetail }}</p>
       </section>
+
+      <button v-if="showLineContact" type="button" class="btn-contact-line" @click="openLineChat">
+        <i class="ti ti-brand-line" aria-hidden="true"></i>
+        {{ lineContactLabel }}
+      </button>
 
       <button v-if="hasMap" type="button" class="btn-open-maps" @click="openMaps">
         <i class="ti ti-external-link" aria-hidden="true"></i>
@@ -307,6 +321,7 @@ function openMaps() {
   white-space: pre-line;
 }
 
+.btn-contact-line,
 .btn-open-maps {
   display: inline-flex;
   align-items: center;
@@ -315,13 +330,26 @@ function openMaps() {
   width: 100%;
   padding: 14px var(--space-4);
   border-radius: var(--radius-card);
-  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
-  background: color-mix(in srgb, var(--color-primary-light) 45%, white);
-  color: var(--color-primary);
   font-size: var(--text-body);
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
+}
+
+.btn-contact-line {
+  border: 1px solid color-mix(in srgb, #06c755 40%, var(--color-border));
+  background: color-mix(in srgb, #06c755 14%, white);
+  color: #038a3a;
+}
+
+.btn-contact-line:active {
+  transform: scale(0.99);
+}
+
+.btn-open-maps {
+  border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary-light) 45%, white);
+  color: var(--color-primary);
 }
 
 .btn-open-maps:active {
@@ -335,6 +363,7 @@ function openMaps() {
     min-height: 190px;
   }
 
+  .btn-contact-line,
   .btn-open-maps {
     width: auto;
     align-self: start;

@@ -34,6 +34,10 @@ const expandedChildKey = ref('')
 
 const DEFAULTS_ID = '__defaults__'
 
+const supportLineUrl = ref('')
+const supportLineSaved = ref('')
+const supportLineSaving = ref(false)
+
 const selectedShop = computed(() =>
   shops.value.find((s) => s.slug === selectedShopSlug.value) || null
 )
@@ -147,11 +151,15 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [catalogRes, shopsRes, defaultsRes] = await Promise.all([
+    const [catalogRes, shopsRes, defaultsRes, supportRes] = await Promise.all([
       api.get('/api/admin/shop-features/catalog'),
       api.get('/api/admin/shop-features/shops'),
       api.get('/api/admin/shop-features/defaults'),
+      api.get('/api/admin/support-line'),
     ])
+    const supportUrl = String(supportRes.data?.url || '').trim()
+    supportLineUrl.value = supportUrl
+    supportLineSaved.value = supportUrl
     catalog.value = catalogRes.data?.groups || []
     shops.value = shopsRes.data?.shops || []
     defaultFeatures.value = defaultsRes.data?.features || {}
@@ -198,6 +206,28 @@ function onInlineSaved(label) {
 
 function onInlineError(err) {
   errorMessage.value = err
+}
+
+async function saveSupportLineUrl() {
+  const next = String(supportLineUrl.value || '').trim()
+  if (next === supportLineSaved.value) return
+  supportLineSaving.value = true
+  errorMessage.value = ''
+  try {
+    const { data } = await api.patch('/api/admin/support-line', { url: next })
+    const saved = String(data?.url || '').trim()
+    supportLineUrl.value = saved
+    supportLineSaved.value = saved
+    message.value = saved
+      ? 'บันทึกลิงก์ LINE ขอความช่วยเหลือแล้ว — สาขาจะเห็นปุ่มติดต่อแอดมินหลัก'
+      : 'ล้างลิงก์แล้ว — ปุ่มติดต่อขอความช่วยเหลือจะไม่แสดง'
+    emit('saved')
+  } catch (err) {
+    errorMessage.value = err.response?.data?.error || err.message || 'บันทึกลิงก์ไม่สำเร็จ'
+    supportLineUrl.value = supportLineSaved.value
+  } finally {
+    supportLineSaving.value = false
+  }
 }
 
 async function toggleItem(item, nextValue) {
@@ -338,6 +368,32 @@ onMounted(() => {
 
     <p v-if="message" class="alert-banner success">{{ message }}</p>
     <p v-if="errorMessage" class="alert-banner error">{{ errorMessage }}</p>
+
+    <div
+      v-if="!loading"
+      class="shop-features-support-card"
+    >
+      <h4 class="shop-features-support-title">
+        <i class="ti ti-lifebuoy" aria-hidden="true"></i>
+        ติดต่อขอความช่วยเหลือ (แอดมินหลัก)
+      </h4>
+      <p class="muted shop-features-support-hint">
+        ลิงก์ LINE สำหรับปุ่มด้านบนหน้าแอดมินทุกสาขา — ว่างไว้ถ้าไม่ต้องการแสดงปุ่ม
+      </p>
+      <label class="shop-features-support-field">
+        ลิงก์ LINE (เปิดแชท)
+        <input
+          v-model="supportLineUrl"
+          type="url"
+          class="admin-input"
+          placeholder="https://line.me/R/ti/p/@..."
+          :disabled="supportLineSaving"
+          @blur="saveSupportLineUrl"
+          @keydown.enter.prevent="saveSupportLineUrl"
+        />
+      </label>
+      <p v-if="supportLineSaving" class="muted shop-features-support-status">กำลังบันทึก…</p>
+    </div>
 
     <div v-if="loading" class="state-card">
       <i class="ti ti-loader-2 state-card-icon" aria-hidden="true"></i>
@@ -575,6 +631,40 @@ onMounted(() => {
 
 .shop-features-head h3 {
   margin: 0 0 4px;
+}
+
+.shop-features-support-card {
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 20%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-elevated));
+}
+
+.shop-features-support-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.shop-features-support-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.shop-features-support-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shop-features-support-status {
+  margin: 8px 0 0;
+  font-size: 12px;
 }
 
 .shop-features-layout {

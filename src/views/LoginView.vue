@@ -16,6 +16,12 @@ const ui = useUiSettingsStore()
 const name = ref('')
 const phone = ref('')
 const submitting = ref(false)
+const forgotOpen = ref(false)
+const forgotPhone = ref('')
+const forgotLoading = ref(false)
+const forgotNames = ref([])
+const forgotMessage = ref('')
+const forgotError = ref('')
 const errorMessage = ref('')
 const registerShopEnabled = ref(false)
 const {
@@ -83,6 +89,49 @@ onMounted(async () => {
 
 function normalizeLoginPhone(value) {
   return String(value || '').replace(/[^\d+]/g, '').trim()
+}
+
+function openForgotNames() {
+  forgotOpen.value = true
+  forgotError.value = ''
+  forgotMessage.value = ''
+  forgotNames.value = []
+  if (!forgotPhone.value && phone.value) {
+    forgotPhone.value = normalizeLoginPhone(phone.value)
+  }
+}
+
+function closeForgotNames() {
+  forgotOpen.value = false
+}
+
+function applyForgotName(chosenName) {
+  name.value = chosenName
+  closeForgotNames()
+}
+
+async function lookupNamesByPhone() {
+  forgotError.value = ''
+  forgotMessage.value = ''
+  forgotNames.value = []
+  const normalized = normalizeLoginPhone(forgotPhone.value)
+  forgotPhone.value = normalized
+
+  if (!normalized) {
+    forgotError.value = 'กรุณากรอกเบอร์โทร'
+    return
+  }
+
+  forgotLoading.value = true
+  try {
+    const { data } = await api.post('/api/auth/phone-lookup-names', { phone: normalized })
+    forgotNames.value = data?.names || []
+    forgotMessage.value = data?.message || ''
+  } catch (error) {
+    forgotError.value = error?.response?.data?.error || 'ค้นหาชื่อไม่สำเร็จ'
+  } finally {
+    forgotLoading.value = false
+  }
 }
 
 async function loginWithPhone() {
@@ -178,8 +227,45 @@ async function loginWithPhone() {
             />
           </label>
           <p class="login-hint">
-            ลูกค้าใหม่ต้องใช้เบอร์ 10 หลัก · บัญชีเดิมใช้รหัสเดิมได้ตามปกติ
+           ลูกค้าใหม่กรอกชื่อและเบอร์โทรล็อกอินได้เลยไม่ต้องสมัคร · บัญชีเดิมใช้ชื่อ-เบอร์โทรที่ล็อกอินครั้งแรก
           </p>
+          <button type="button" class="login-forgot-btn" @click="openForgotNames">
+            ลืมชื่อผู้จอง?
+          </button>
+          <div
+            v-if="forgotOpen"
+            class="login-forgot-panel"
+            role="region"
+            aria-label="ลืมชื่อผู้จอง"
+          >
+            <p class="login-forgot-title">ดูชื่อผู้จองจากเบอร์โทร</p>
+            <label class="field">
+              <i class="ti ti-phone field-icon" aria-hidden="true"></i>
+              <input
+                v-model="forgotPhone"
+                type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                placeholder="เบอร์โทร 10 หลัก"
+                aria-label="เบอร์สำหรับค้นหาชื่อผู้จอง"
+                @keydown.enter.prevent="lookupNamesByPhone"
+              />
+            </label>
+            <div class="login-forgot-actions">
+              <button type="button" class="btn" :disabled="forgotLoading" @click="lookupNamesByPhone">
+                {{ forgotLoading ? 'กำลังค้นหา...' : 'แสดงชื่อผู้จอง' }}
+              </button>
+              <button type="button" class="btn ghost" @click="closeForgotNames">ปิด</button>
+            </div>
+            <p v-if="forgotError" class="alert-banner error" role="alert">{{ forgotError }}</p>
+            <p v-if="forgotMessage" class="login-forgot-msg">{{ forgotMessage }}</p>
+            <ul v-if="forgotNames.length" class="login-forgot-names">
+              <li v-for="item in forgotNames" :key="item">
+                <span>{{ item }}</span>
+                <button type="button" class="btn small" @click="applyForgotName(item)">ใช้ชื่อนี้</button>
+              </li>
+            </ul>
+          </div>
           <p v-if="errorMessage" class="alert-banner error" role="alert">{{ errorMessage }}</p>
           <button
             type="submit"
@@ -410,5 +496,76 @@ async function loginWithPhone() {
 .login-register-arrow {
   color: var(--color-text-muted);
   flex-shrink: 0;
+}
+
+.login-forgot-btn {
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-primary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-forgot-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 5%, var(--color-surface-elevated));
+}
+
+.login-forgot-title {
+  margin: 0;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.login-forgot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.login-forgot-msg {
+  margin: 0;
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+.login-forgot-names {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.login-forgot-names li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+}
+
+.login-forgot-names .btn.small {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--text-caption);
 }
 </style>

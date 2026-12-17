@@ -402,21 +402,32 @@ async function verifyRegisterPinStep() {
   }
 }
 
+function ownerBlockedFromRegisterShop() {
+  if (auth.isSuperAdmin) {
+    return 'บัญชีแอดมินหลักไม่สามารถสมัครร้านผ่านหน้านี้ได้'
+  }
+  if ((auth.managedShopSlugs || []).length > 0) {
+    return 'บัญชีนี้เคยเป็นแอดมินสาขาแล้ว ไม่สามารถสมัครร้านใหม่ได้ · เข้าแอดมินร้านเดิมแทน'
+  }
+  return ''
+}
+
 async function goStepOwner() {
   errorMessage.value = ''
   if (!validateStepOwner()) return
 
   submitting.value = true
   try {
-    const { data } = await api.post('/api/auth/register-shop-owner', {
+    const { data } = await api.post('/api/auth/phone-login', {
       name: name.value.trim(),
       phone: phone.value.trim(),
     })
     auth.setToken(data.token)
     await auth.fetchMe()
 
-    if (auth.isAdmin && (auth.managedShopSlugs?.length || auth.isSuperAdmin)) {
-      errorMessage.value = 'บัญชีนี้มีร้านแล้ว กรุณาเข้าสู่ระบบแอดมิน'
+    const blocked = ownerBlockedFromRegisterShop()
+    if (blocked) {
+      errorMessage.value = blocked
       auth.logout()
       return
     }
@@ -433,7 +444,7 @@ async function goStepOwner() {
     applyShopNameDerived(shopName.value)
     step.value = 3
   } catch (error) {
-    errorMessage.value = error?.response?.data?.error || 'ไม่สามารถใช้เบอร์นี้สมัครร้านได้'
+    errorMessage.value = error?.response?.data?.error || 'เข้าสู่ระบบไม่สำเร็จ — ตรวจชื่อและเบอร์ให้ตรงบัญชีเดิม'
   } finally {
     submitting.value = false
   }
@@ -763,7 +774,7 @@ onUnmounted(() => {
         <div v-else-if="step === 2" class="register-panel">
           <div class="register-panel-head">
             <h2>ข้อมูลเจ้าของร้าน</h2>
-            <p class="muted">ใช้ชื่อและเบอร์โทรสำหรับเข้าสู่ระบบแอดมิน</p>
+            <p class="muted">ล็อกอินด้วยชื่อ+เบอร์ (บัญชีลูกค้าเดิมใช้ได้) ถ้ายังไม่เคยเป็นแอดมินสาขาใด · เบอร์ใหม่จะสร้างบัญชีให้</p>
           </div>
 
           <div class="register-fields">
@@ -788,7 +799,7 @@ onUnmounted(() => {
 
           <p class="register-note">
             <i class="ti ti-shield-lock" aria-hidden="true"></i>
-            เบอร์ต้องครบ 10 หลัก 
+            เบอร์ต้องครบ 10 หลัก · ใช้ชื่อผู้จองเดิมถ้าเคยล็อกอินจองคิวแล้ว
           </p>
 
           <button type="button" class="btn primary register-cta" :disabled="submitting" @click="goNext">

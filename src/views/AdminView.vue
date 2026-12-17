@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useShopRoute } from '../composables/useShopRoute'
+import { isShopLineChatConfigured, normalizeLineChatUrl } from '../utils/shopLineChat'
 import api from '../api/axios'
 import { useAuthStore } from '../stores/auth'
 import { useShopStore } from '../stores/shop'
@@ -272,6 +273,11 @@ const lineTokenConfigured = ref(false)
 const lineTokenMasked = ref('')
 const lineSecretConfigured = ref(false)
 const lineSecretMasked = ref('')
+const adminSupportLineUrl = ref('')
+const showAdminSupportLineBtn = computed(() =>
+  isShopLineChatConfigured(adminSupportLineUrl.value)
+)
+
 const lineCentralBotEnabled = ref(false)
 const lineUsesOwnBot = ref(false)
 const lineUseOwnBot = ref(false)
@@ -291,13 +297,20 @@ const chatNotifySlipAdminEnabled = ref(true)
 const lineEffectiveUsesOwnBot = computed(() =>
   lineUsesOwnBot.value || (lineCanEditUseOwnBot.value && lineUseOwnBot.value)
 )
+const lineApiBase = computed(() =>
+  (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '')
+)
+const lineCentralWebhookUrl = computed(() => `${lineApiBase.value}/api/line/webhook`)
 const lineWebhookUrlHint = computed(() => {
-  const base = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000').replace(/\/$/, '')
-  if (lineEffectiveUsesOwnBot.value && shopSlug.value && shopSlug.value !== 'default') {
+  const base = lineApiBase.value
+  if (lineEffectiveUsesOwnBot.value && shopSlug.value) {
     return `${base}/api/line/webhook/${shopSlug.value}`
   }
   return `${base}${lineWebhookPath.value}`
 })
+const activeLineWebhookCopyUrl = computed(() =>
+  lineEffectiveUsesOwnBot.value ? lineWebhookUrlHint.value : lineCentralWebhookUrl.value
+)
 const isSuperAdmin = computed(() => auth.isSuperAdmin)
 /** สาขาหลัก — ปฏิทินคิวรวมเปิด/ปิดวัน + เวลาจองในหน้าเดียว */
 const isMainShop = computed(() => shopSlug.value === 'default')
@@ -5903,6 +5916,38 @@ async function shareWebsiteLink() {
   }
 }
 
+async function loadAdminSupportLine() {
+  try {
+    const { data } = await api.get('/api/admin/support-line')
+    adminSupportLineUrl.value = String(data?.url || '').trim()
+  } catch {
+    adminSupportLineUrl.value = ''
+  }
+}
+
+function openAdminSupportLine() {
+  const url = normalizeLineChatUrl(adminSupportLineUrl.value)
+  if (!isShopLineChatConfigured(url)) return
+  window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+function onShopFeaturesPanelSaved() {
+  void shopFeaturesStore.fetchForAdmin()
+  void loadAdminSupportLine()
+}
+
+async function copyLineWebhookUrl() {
+  message.value = ''
+  errorMessage.value = ''
+  const url = activeLineWebhookCopyUrl.value
+  try {
+    await navigator.clipboard.writeText(url)
+    message.value = 'คัดลอก Webhook URL แล้ว — ไปวางใน LINE Developers ได้เลย'
+  } catch {
+    errorMessage.value = 'คัดลอก Webhook URL ไม่สำเร็จ'
+  }
+}
+
 watch(() => shopFeaturesStore.staffEnabled, (enabled) => {
   if (enabled) return
   const hadQueueFilter = Boolean(bookingQueueStaffId.value)
@@ -5964,6 +6009,7 @@ watch(visibleBlocksSections, (sections) => {
 })
 
 onMounted(() => void shopFeaturesStore.fetchForAdmin())
+onMounted(() => void loadAdminSupportLine())
 onMounted(loadUiSettingsAdmin)
 onMounted(loadAllShops)
 onMounted(loadShopPresets)
@@ -6069,6 +6115,15 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         <button type="button" class="btn admin-share-btn" @click="shareShopLink">
           <i class="ti ti-share-2" aria-hidden="true"></i>
           แชร์ลิงก์ร้าน
+        </button>
+        <button
+          v-if="showAdminSupportLineBtn"
+          type="button"
+          class="btn admin-support-btn"
+          @click="openAdminSupportLine"
+        >
+          <i class="ti ti-lifebuoy" aria-hidden="true"></i>
+          ติดต่อขอความช่วยเหลือ
         </button>
         <button type="button" class="btn admin-back-btn" @click="backToBooking">
           <i class="ti ti-arrow-left" aria-hidden="true"></i>
@@ -7177,16 +7232,63 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <div class="admin-section-head">
         <h3>แจ้งเตือน LINE</h3>
         <p class="muted">
-        ใช้ LINE Messaging API — ตั้ง Webhook ที่ LINE เป็น
-        <code>{{ lineWebhookUrlHint }}</code>
-        <template v-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot">
-          แล้วให้ร้านทักบอทกลาง @570nnufq พร้อม slug ร้านเพื่อผูกรับแจ้งเตือนอัตโนมัติ
-        </template>
-        <template v-else>
-          แล้วทักบอทของสาขานี้เพื่อผูก User/Group ID อัตโนมัติ (ไม่ต้องพิมพ์ slug)
-        </template>
+          ระบบรองรับ 2 โหมด — เลือกอย่างใดอย่างหนึ่งต่อสาขา
         </p>
       </div>
+
+      <div class="line-mode-cards">
+        <article class="line-mode-card" :class="{ 'line-mode-card--active': lineCentralBotEnabled && !lineEffectiveUsesOwnBot }">
+          <h4 class="line-mode-card-title"><i class="ti ti-robot" aria-hidden="true"></i> บอทกลาง</h4>
+          <p class="muted">Webhook ที่ <code>{{ lineApiBase }}/api/line/webhook</code></p>
+          <p>ทีมร้านทักบอทกลางแล้วส่ง <strong>slug สาขา</strong> (เช่น <code>{{ shopSlug }}</code>) เพื่อผูกรับแจ้งเมื่อมีคิวจองใหม่</p>
+        </article>
+        <article class="line-mode-card" :class="{ 'line-mode-card--active': lineEffectiveUsesOwnBot }">
+          <h4 class="line-mode-card-title"><i class="ti ti-building-store" aria-hidden="true"></i> บอทของร้านเอง</h4>
+          <p class="muted">Webhook ที่ <code>{{ lineWebhookUrlHint }}</code></p>
+          <ul class="line-mode-list">
+            <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน (ข้อความใดก็ได้) เพื่อผูกรับแจ้งคิวจองใหม่</li>
+            <li><strong>ลูกค้า</strong> — add เพื่อน OA แล้วพิมพ์<strong>เบอร์ที่ใช้ล็อกอิน</strong> เพื่อดูคิว + รับเตือนใกล้ถึงเวลา (หลังผูกแล้ว)</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="line-webhook-copy">
+        <span class="line-webhook-copy-label">Webhook URL สำหรับวางใน LINE</span>
+        <div class="line-webhook-copy-row">
+          <code class="line-webhook-copy-url">{{ activeLineWebhookCopyUrl }}</code>
+          <button type="button" class="btn line-webhook-copy-btn" @click="copyLineWebhookUrl">
+            <i class="ti ti-copy" aria-hidden="true"></i>
+            คัดลอกลิงก์
+          </button>
+        </div>
+        <p class="muted line-webhook-copy-hint">
+          LINE Developers → แท็บ Messaging API → เปิด Use webhook → วาง URL นี้
+          <template v-if="lineEffectiveUsesOwnBot"> · บน server จริงต้องเป็น HTTPS (localhost ใช้ทดสอบในเครื่อง)</template>
+        </p>
+      </div>
+
+      <details class="line-setup-guide">
+        <summary>วิธีเอา Channel Access Token, Channel Secret และลิงก์ LINE (บอทของร้านเอง)</summary>
+        <ol class="line-setup-steps">
+          <li>
+            เปิด <a href="https://developers.line.biz/console/" target="_blank" rel="noopener noreferrer">LINE Developers Console</a>
+            แล้วเลือก Provider ของร้าน (หรือสร้างใหม่)
+          </li>
+          <li>สร้างหรือเลือก <strong>Messaging API channel</strong> ที่ผูกกับ LINE Official Account ที่ลูกค้ารู้จัก</li>
+          <li>แท็บ <strong>Messaging API</strong> → กด <strong>Issue</strong> ที่ Channel access token (long-lived) แล้วคัดลอกมาวางช่อง Token ด้านล่าง</li>
+          <li>แท็บ <strong>Basic settings</strong> → คัดลอก <strong>Channel secret</strong> (ประมาณ 32 ตัวอักษร) มาวางช่อง Secret</li>
+          <li>แท็บ <strong>Messaging API</strong> → เปิด <strong>Use webhook</strong> แล้วกด <strong>คัดลอกลิงก์</strong> ในช่อง Webhook URL ด้านบน ไปวาง (บน server จริงต้องเป็น HTTPS)</li>
+          <li>ถ้าจะรับแจ้งเตือนในกลุ่มทีมร้าน → เปิด <strong>Allow bot to join group chats</strong> (กลุ่มมี OA ได้แค่ 1 ตัว)</li>
+          <li>
+            <strong>ลิงก์ให้ลูกค้า add เพื่อน</strong> — ใน LINE Official Account Manager หรือหน้า OA → คัดลอกลิงก์เพิ่มเพื่อน ไปใส่ที่ตั้งค่าร้าน →
+            <em>ลิงก์ LINE (เปิดแชท — หน้าชำระเงิน)</em> และหน้าที่อยู่ร้าน
+          </li>
+          <li>บันทึก Token/Secret ด้านล่าง → เปิดแจ้งเตือนคิว → ทีมร้านทดสอบทักบอท / ลูกค้าทดสอบส่งเบอร์</li>
+        </ol>
+        <p class="muted line-setup-note">
+          โหมดบอทกลาง: ไม่ต้องกรอก Token/Secret ที่สาขา — ใช้บอทกลาง + slug เท่านั้น · ลูกค้าพิมพ์เบอร์ดูคิวใช้ได้เฉพาะ<strong>บอทของร้านเอง</strong>
+        </p>
+      </details>
       <div v-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="shop-hours-preview" style="margin-bottom:12px">
         <i class="ti ti-robot" style="font-size:16px;color:var(--color-primary)"></i>
         บอทกลาง — Token + Secret ตั้งบน server แล้ว (<code>{{ lineTokenMasked }}</code>) · สาขานี้ตั้งแค่ User/Group ID
@@ -7343,7 +7445,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         </label>
       </div>
       <p v-if="lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
-        Token จาก Messaging API → Issue · Secret จาก Basic settings → Channel secret · Webhook ใน LINE Developers ต้องตรงกับ <code>{{ lineWebhookUrlHint }}</code>
+        Token จาก Messaging API → Issue · Secret จาก Basic settings → Channel secret · Webhook ใช้ลิงก์จากปุ่มคัดลอกด้านบน
       </p>
       <p v-else-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
         หลังทักบอทกลาง slug แล้ว รีเฟรชหน้านี้เพื่อดู User/Group ID · ร้าน Premium ให้แอดมินหลักเปิด “ใช้ LINE Bot ของร้านเอง” ด้านบน
@@ -8615,7 +8717,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       :is-super-admin="isSuperAdmin"
       :shop-slug="shopSlug"
       :active="true"
-      @saved="shopFeaturesStore.fetchForAdmin()"
+      @saved="onShopFeaturesPanelSaved"
     />
 
     <!-- ── ผู้ใช้ ── -->
@@ -10185,6 +10287,16 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   color: var(--color-primary-dark);
   border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
   background: var(--color-primary-light);
+}
+
+.admin-support-btn {
+  border-color: color-mix(in srgb, #06c755 35%, var(--color-border));
+  background: color-mix(in srgb, #06c755 12%, var(--color-surface-elevated));
+  color: #038a3a;
+}
+
+.admin-support-btn:hover {
+  background: color-mix(in srgb, #06c755 18%, var(--color-surface-elevated));
 }
 
 .admin-share-btn:hover {
@@ -12799,6 +12911,120 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .line-branch-hint {
   margin: 0 0 12px;
   font-size: 13px;
+}
+
+.line-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.line-mode-card {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.line-mode-card--active {
+  border-color: color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
+  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface-elevated));
+}
+
+.line-mode-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.line-mode-list {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+}
+
+.line-setup-guide {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-primary) 4%, #fff);
+  font-size: 13px;
+}
+
+.line-setup-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.line-setup-steps {
+  margin: 12px 0 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.line-setup-steps a {
+  color: var(--color-primary);
+}
+
+.line-setup-note {
+  margin: 12px 0 0;
+}
+
+.line-webhook-copy {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 22%, var(--color-border));
+  border-radius: 12px;
+  background: var(--color-surface-elevated);
+}
+
+.line-webhook-copy-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.line-webhook-copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.line-webhook-copy-url {
+  flex: 1 1 12rem;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-primary) 4%, #fff);
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-all;
+}
+
+.line-webhook-copy-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+.line-webhook-copy-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
 }
 
 .line-branch-list {
