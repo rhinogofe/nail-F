@@ -7246,7 +7246,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <h4 class="line-mode-card-title"><i class="ti ti-building-store" aria-hidden="true"></i> บอทของร้านเอง</h4>
           <p class="muted">Webhook ที่ <code>{{ lineWebhookUrlHint }}</code></p>
           <ul class="line-mode-list">
-            <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน (ข้อความใดก็ได้) เพื่อผูกรับแจ้งคิวจองใหม่</li>
+            <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน แล้วส่ง <strong>slug สาขา</strong> (เช่น <code>{{ shopSlug }}</code>) เพื่อผูกรับแจ้งคิวจองใหม่</li>
             <li><strong>ลูกค้า</strong> — add เพื่อน OA แล้วพิมพ์<strong>เบอร์ที่ใช้ล็อกอิน</strong> เพื่อดูคิว + รับเตือนใกล้ถึงเวลา (หลังผูกแล้ว)</li>
           </ul>
         </article>
@@ -7283,7 +7283,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             <strong>ลิงก์ให้ลูกค้า add เพื่อน</strong> — ใน LINE Official Account Manager หรือหน้า OA → คัดลอกลิงก์เพิ่มเพื่อน ไปใส่ที่ตั้งค่าร้าน →
             <em>ลิงก์ LINE (เปิดแชท — หน้าชำระเงิน)</em> และหน้าที่อยู่ร้าน
           </li>
-          <li>บันทึก Token/Secret ด้านล่าง → เปิดแจ้งเตือนคิว → ทีมร้านทดสอบทักบอท / ลูกค้าทดสอบส่งเบอร์</li>
+          <li>บันทึก Token/Secret ด้านล่าง → เปิดแจ้งเตือนคิว → ทีมร้านทดสอบส่ง slug ผูกแจ้ง / ลูกค้าทดสอบส่งเบอร์</li>
         </ol>
         <p class="muted line-setup-note">
           โหมดบอทกลาง: ไม่ต้องกรอก Token/Secret ที่สาขา — ใช้บอทกลาง + slug เท่านั้น · ลูกค้าพิมพ์เบอร์ดูคิวใช้ได้เฉพาะ<strong>บอทของร้านเอง</strong>
@@ -7304,6 +7304,10 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <div v-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="shop-hours-preview" style="margin-bottom:12px">
         <i class="ti ti-link" style="font-size:16px;color:var(--color-primary)"></i>
         slug ร้านนี้: <strong>/{{ shopSlug }}</strong> — ทักบอทกลาง @570nnufq ด้วย <code>{{ shopSlug }}</code> หรือ <code>/{{ shopSlug }}/bookings</code>
+      </div>
+      <div v-else-if="lineEffectiveUsesOwnBot" class="shop-hours-preview" style="margin-bottom:12px">
+        <i class="ti ti-link" style="font-size:16px;color:var(--color-primary)"></i>
+        slug สาขานี้: <code>{{ shopSlug }}</code> — ทีมร้านทัก <strong>OA สาขา</strong> ด้วย slug นี้เพื่อผูกรับแจ้งจอง (ลูกค้าถามราคา/แชททั่วไปจะไม่ถูกผูกแจ้งร้าน)
       </div>
       <div v-if="lineCanEditUseOwnBot" class="admin-switch-group">
         <div class="admin-switch-stack">
@@ -7433,7 +7437,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             class="admin-input"
             :placeholder="lineCentralBotEnabled && !lineEffectiveUsesOwnBot
               ? 'Uxxxxxxxx หรือ Cxxxxxxxx — หรือทักบอทกลาง slug ร้านเพื่อผูกอัตโนมัติ'
-              : 'Uxxxxxxxx หรือ Cxxxxxxxx — หรือทักบอทสาขานี้เพื่อผูกอัตโนมัติ'"
+              : 'Uxxxxxxxx หรือ Cxxxxxxxx — หรือทัก OA สาขานี้แล้วส่ง slug เพื่อผูกอัตโนมัติ'"
             @blur="saveLinePushToId"
             @keydown.enter.prevent="saveLinePushToId"
           />
@@ -7448,7 +7452,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         Token จาก Messaging API → Issue · Secret จาก Basic settings → Channel secret · Webhook ใช้ลิงก์จากปุ่มคัดลอกด้านบน
       </p>
       <p v-else-if="lineCentralBotEnabled && !lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
-        หลังทักบอทกลาง slug แล้ว รีเฟรชหน้านี้เพื่อดู User/Group ID · ร้าน Premium ให้แอดมินหลักเปิด “ใช้ LINE Bot ของร้านเอง” ด้านบน
+        หลังทักบอทแล้วส่ง slug ผูกแล้ว รีเฟรชหน้านี้เพื่อดู User/Group ID · ร้าน Premium ให้แอดมินหลักเปิด “ใช้ LINE Bot ของร้านเอง” ด้านบน
       </p>
       <p class="muted" style="margin-top:8px">สวิตช์และช่องด้านบนบันทึกทันทีเมื่อเปลี่ยนหรือออกจากช่อง</p>
       <div class="admin-form-row" style="flex-wrap:wrap;margin-top:12px">
