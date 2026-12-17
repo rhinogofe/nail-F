@@ -7318,9 +7318,9 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           />
         </div>
       </div>
-      <div v-else-if="lineCentralBotEnabled && lineUsesOwnBot && shopSlug !== 'default'" class="shop-hours-preview" style="margin-bottom:12px">
+      <div v-else-if="lineCentralBotEnabled && lineUsesOwnBot" class="shop-hours-preview" style="margin-bottom:12px">
         <i class="ti ti-crown" style="font-size:16px;color:var(--color-primary)"></i>
-        สาขานี้อยู่ในโหมด Premium (บอทของร้านเอง) — ตั้งค่า Token/Secret ด้านล่าง
+        สาขานี้ใช้บอทของร้านเอง (Premium) แทนบอทกลาง — ตั้งค่า Token/Secret ด้านล่าง
       </div>
       <div v-if="lineCanEditEnabled && shopSlug !== 'default'" class="admin-switch-group">
         <div class="admin-switch-stack">
