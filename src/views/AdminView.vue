@@ -7248,8 +7248,9 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <ul class="line-mode-list">
             <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน แล้วส่ง <strong>slug สาขา</strong> (เช่น <code>{{ shopSlug }}</code>) เพื่อผูกรับแจ้งคิวจองใหม่</li>
             <li>
-              <strong>ลูกค้า</strong> — <code>จอง</code> จองคิว (ชื่อ → เบอร์ → ยืนยัน/แก้ไข → เลือกเวลา → เลือกบริการ → โอน/ส่งสลิป)
-              · <strong>เบอร์</strong> ดูคิว · <code>บริการ</code> ดูรายการบริการ
+              <strong>ลูกค้า</strong> — <code>จอง</code> จองคิว (ชื่อ → เบอร์ → ยืนยัน → เวลา → บริการ → ชำระ)
+              · <code>คิวว่าง</code> ดูวันเวลาที่ว่าง (ไม่มีคิว → คิวช่วงนี้เต็มแล้ว)
+              · <code>บริการ</code> ดูรายการบริการ
               · แจ้งใน LINE เมื่อ<strong>ยืนยันชำระ</strong> / <strong>ยกเลิก</strong> (เปิดแจ้งเตือนแชทลูกค้าในแอดมิน)
             </li>
           </ul>
