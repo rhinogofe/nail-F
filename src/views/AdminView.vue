@@ -7247,7 +7247,11 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <p class="muted">Webhook ที่ <code>{{ lineWebhookUrlHint }}</code></p>
           <ul class="line-mode-list">
             <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน แล้วส่ง <strong>slug สาขา</strong> (เช่น <code>{{ shopSlug }}</code>) เพื่อผูกรับแจ้งคิวจองใหม่</li>
-            <li><strong>ลูกค้า</strong> — ส่ง <strong>เบอร์ที่ใช้ล็อกอิน</strong> ดูคิว · พิมพ์ <code>บริการ</code> ดูรายการบริการที่เปิดอยู่ (ชื่อ · ราคา · เวลาทำ)</li>
+            <li>
+              <strong>ลูกค้า</strong> — <code>จอง</code> จองคิว (ชื่อ → เบอร์ → ยืนยัน/แก้ไข → เลือกเวลา → เลือกบริการ → โอน/ส่งสลิป)
+              · <strong>เบอร์</strong> ดูคิว · <code>บริการ</code> ดูรายการบริการ
+              · แจ้งใน LINE เมื่อ<strong>ยืนยันชำระ</strong> / <strong>ยกเลิก</strong> (เปิดแจ้งเตือนแชทลูกค้าในแอดมิน)
+            </li>
           </ul>
         </article>
       </div>

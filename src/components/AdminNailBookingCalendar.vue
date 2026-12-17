@@ -239,7 +239,7 @@ async function loadDetailSlipImage() {
   const token = ++slipLoadToken
   const item = detail.value
   const filename = item?.status === 'awaiting_payment' ? String(item.slip_filename || '') : ''
-  if (!filename) {
+  if (!filename || filename === '__line_chat__') {
     clearSlipPreview()
     return
   }
@@ -1983,6 +1983,9 @@ defineExpose({ reload: load, closeDrawer })
                 <div v-if="detail.status === 'awaiting_payment'" class="slip-box">
                   <p class="slip-label">สลิป</p>
                   <img v-if="slipPreviewUrl" :src="slipPreviewUrl" alt="สลิปการชำระ" class="slip-img" />
+                  <p v-else-if="detail.slip_filename === '__line_chat__'" class="muted">
+                    สลิปส่งในแชท LINE OA — เปิด LINE ดูรูป
+                  </p>
                   <p v-else-if="detail.slip_filename && slipLoadFailed" class="muted">โหลดรูปสลิปไม่ได้</p>
                   <p v-else class="muted">ยังไม่มีสลิป</p>
                 </div>

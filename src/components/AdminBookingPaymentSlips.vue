@@ -41,6 +41,11 @@ const statusLabel = {
 }
 
 const SLIP_POLL_MS = 120000
+const LINE_CHAT_SLIP_PLACEHOLDER = '__line_chat__'
+
+function isLineChatSlipRow(row) {
+  return row?.is_line_chat_slip === true || row?.slip_filename === LINE_CHAT_SLIP_PLACEHOLDER
+}
 let pollTimer = null
 const loadedOnce = ref(false)
 
@@ -88,7 +93,7 @@ async function fetchSlipObjectUrl(filename) {
 async function hydrateSlipUrls() {
   const next = { ...slipObjectUrls.value }
   for (const row of slips.value) {
-    if (!row.slip_filename || next[row.id]) continue
+    if (!row.slip_filename || next[row.id] || isLineChatSlipRow(row)) continue
     try {
       next[row.id] = await fetchSlipObjectUrl(row.slip_filename)
     } catch {
@@ -377,6 +382,9 @@ onUnmounted(() => {
               class="admin-booking-slips-thumb"
             />
           </a>
+          <p v-else-if="isLineChatSlipRow(row)" class="admin-booking-slips-line-hint muted">
+            สลิปส่งในแชท LINE OA — เปิด LINE ดูรูป (ไม่เก็บในระบบ)
+          </p>
           <div v-else class="muted admin-booking-slips-missing">โหลดสลิปไม่ได้</div>
         </div>
 
