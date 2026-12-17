@@ -7284,8 +7284,8 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <li>เลือก <strong>LINE Official Account</strong> ของสาขา (ที่ลูกค้า add เพื่อน)</li>
           <li>ไปที่ <strong>ตั้งค่า → Messaging API</strong></li>
           <li>
-            <strong>สร้าง Provider</strong> (ครั้งแรก) ให้เสร็จ — ไม่มีขั้นสร้าง Channel แยกในหน้านี้
-            พอเสร็จจะมีช่องให้กรอก <strong>Webhook URL</strong>
+            <strong>สร้าง Provider</strong> (ครั้งแรก) ให้เสร็จ — หรือเลือก Provider ที่มีอยู่
+            พอเสร็จจะกลับมาหน้า Messaging API ให้ใส่<strong>Webhook URL</strong>
           </li>
           <li>สลับมาหน้าแอดมิน Nail นี้ → กด <strong>คัดลอกลิงก์</strong> Webhook ด้านบน</li>
           <li>กลับ Manager → วาง <strong>Webhook URL</strong> → บันทึก แล้วไป <strong>LINE Developers</strong> ต่อขั้นตอนที่ 2</li>
