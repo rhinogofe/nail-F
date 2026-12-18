@@ -294,6 +294,93 @@ const chatNotifyCancelCustomerEnabled = ref(true)
 const chatNotifyPaidAdminEnabled = ref(false)
 const chatNotifyPaidCustomerEnabled = ref(true)
 const chatNotifySlipAdminEnabled = ref(true)
+const lineCustomerBotEnabled = ref(true)
+const lineCustomerBotTemplates = ref({})
+const lineCustomerBotDefaultTemplates = ref({})
+const lineCustomerBotTemplateMeta = ref([])
+const lineCustomerBotCommandGroups = ref([])
+const lineCustomerBotTriggers = ref({ book: 'จอง', slots: 'คิวว่าง', services: 'บริการ' })
+const lineCustomerBotDefaultTriggers = ref({ book: 'จอง', slots: 'คิวว่าง', services: 'บริการ' })
+const lineCustomerBotSavedTriggers = ref({ book: 'จอง', slots: 'คิวว่าง', services: 'บริการ' })
+const lineCustomerBotActiveCommand = ref('book')
+const lineCustomerBotPreviewKey = ref('booking_start')
+
+const lineCustomerBotCommandGroupsResolved = computed(() => {
+  const metaByKey = new Map(lineCustomerBotTemplateMeta.value.map((m) => [m.key, m]))
+  const groups = lineCustomerBotCommandGroups.value.length
+    ? lineCustomerBotCommandGroups.value
+    : []
+  return groups.map((g) => {
+    const items = (g.keys || []).map((key) => metaByKey.get(key)).filter(Boolean)
+    return { ...g, items, keys: items.map((m) => m.key) }
+  })
+})
+
+const lineCustomerBotActiveCommandGroup = computed(() =>
+  lineCustomerBotCommandGroupsResolved.value.find((g) => g.id === lineCustomerBotActiveCommand.value)
+  || lineCustomerBotCommandGroupsResolved.value[0]
+  || null
+)
+
+const lineCustomerBotActiveFields = computed(() => lineCustomerBotActiveCommandGroup.value?.items || [])
+const lineCustomerBotActiveTriggerKey = computed(() => lineCustomerBotActiveCommandGroup.value?.triggerKey || null)
+const lineCustomerBotActiveFieldsCustomized = computed(() =>
+  lineCustomerBotActiveFields.value.some((meta) => lineCustomerBotFieldCustomized(meta.key))
+)
+const lineCustomerBotPreviewOpen = ref(false)
+
+const LINE_CUSTOMER_BOT_TAB_ICONS = {
+  book: 'ti-calendar-plus',
+  slots: 'ti-clock',
+  services: 'ti-list-details',
+  phone: 'ti-phone',
+  staff: 'ti-users',
+}
+
+const LINE_CUSTOMER_BOT_AUTO_LIST_NOTES = {
+  phone_list_header: 'ระบบใส่รายการคิวที่รออยู่ (วันเวลา ร้าน สถานะ) ต่อท้ายให้เอง',
+  slots_available_title: 'ระบบใส่รายการคิวว่างต่อท้ายให้เอง',
+  services_menu_title: 'ระบบใส่รายการบริการ (ราคา เวลา) ต่อท้ายให้เอง',
+}
+
+const lineCustomerBotPreviewAutoText = computed(() => {
+  const key = lineCustomerBotPreviewKey.value
+  const shop = shopStore.shopName || shopSlug.value || 'ชื่อร้าน'
+  if (key === 'phone_list_header') {
+    return `📅 วันที่ 10:00–12:00\n📍 ${shop}\n📋 รอชำระเงิน\n\n📅 วันที่ 14:00–16:00\n📍 ${shop}\n📋 รอให้บริการ`
+  }
+  if (key === 'slots_available_title') {
+    return '1) วันที่ 10:00 – 12:00\n2) วันที่ 13:00 – 15:00'
+  }
+  if (key === 'services_menu_title') {
+    return '• ชื่อบริการ\n  ฿ราคา · 1 ชม.\n\n• ชื่อบริการ\n  ฿ราคา · 30 นาที'
+  }
+  return ''
+})
+
+const lineCustomerBotPreviewCustomerText = computed(() => {
+  const key = lineCustomerBotPreviewKey.value
+  const t = lineCustomerBotTriggers.value
+  if (key === 'booking_ask_phone') return 'ชื่อผู้จอง'
+  if (key === 'booking_cancelled') return 'ยกเลิก'
+  if (key.startsWith('payment_')) return '1'
+  if (key.startsWith('phone_')) return '08x-xxx-xxxx'
+  if (key === 'notify_link_success') return shopSlug.value || 'slug'
+  if (key.startsWith('services_')) return t.services || 'บริการ'
+  if (key === 'slots_available_title') return t.slots || 'คิวว่าง'
+  return t.book || 'จอง'
+})
+
+const lineCustomerBotPreviewSample = computed(() => {
+  const key = lineCustomerBotPreviewKey.value
+  const raw = lineCustomerBotTemplates.value[key] ?? ''
+  const shop = shopStore.shopName || shopSlug.value || 'ชื่อร้าน'
+  return String(raw)
+    .replace(/\{shop\}/g, shop)
+    .replace(/\{slug\}/g, shopSlug.value || 'slug')
+    .replace(/\{pushToId\}/g, 'Uxxxxxxxx')
+    .replace(/\{linkNote\}/g, 'เมื่อลูกค้าจองคิว จะแจ้งเตือนที่นี่อัตโนมัติ')
+})
 const lineEffectiveUsesOwnBot = computed(() =>
   lineUsesOwnBot.value || (lineCanEditUseOwnBot.value && lineUseOwnBot.value)
 )
@@ -3712,6 +3799,33 @@ function applyLinePushResponse(data) {
   lineUsesOwnBot.value = Boolean(data.uses_own_bot)
   lineUseOwnBot.value = Boolean(data.use_own_bot)
   if (data.can_edit_use_own_bot != null) lineCanEditUseOwnBot.value = Boolean(data.can_edit_use_own_bot)
+  if (data.customer_bot_enabled != null) {
+    lineCustomerBotEnabled.value = data.customer_bot_enabled !== false
+  }
+  if (data.customer_bot_templates) {
+    lineCustomerBotTemplates.value = { ...data.customer_bot_templates }
+  }
+  if (data.customer_bot_default_templates) {
+    lineCustomerBotDefaultTemplates.value = { ...data.customer_bot_default_templates }
+  }
+  if (Array.isArray(data.customer_bot_template_meta)) {
+    lineCustomerBotTemplateMeta.value = data.customer_bot_template_meta
+  }
+  if (Array.isArray(data.customer_bot_command_groups)) {
+    lineCustomerBotCommandGroups.value = data.customer_bot_command_groups
+    const ids = new Set(data.customer_bot_command_groups.map((g) => g.id))
+    if (!ids.has(lineCustomerBotActiveCommand.value)) {
+      const first = data.customer_bot_command_groups[0]?.id
+      if (first) lineCustomerBotActiveCommand.value = first
+    }
+  }
+  if (data.customer_bot_triggers && typeof data.customer_bot_triggers === 'object') {
+    lineCustomerBotTriggers.value = { ...data.customer_bot_triggers }
+    lineCustomerBotSavedTriggers.value = { ...data.customer_bot_triggers }
+  }
+  if (data.customer_bot_default_triggers && typeof data.customer_bot_default_triggers === 'object') {
+    lineCustomerBotDefaultTriggers.value = { ...data.customer_bot_default_triggers }
+  }
   lineWebhookPath.value = data.webhook_url || lineWebhookPath.value
   const configured = lineUsesOwnBot.value
     ? Boolean(data.token_configured && data.secret_configured && data.push_to_id)
@@ -3744,9 +3858,10 @@ function syncShopLinePushInList(slug, patch) {
   Object.assign(shop, patch)
 }
 
-async function patchLinePush(key, payload, { restoreAttempt, revert } = {}) {
+async function patchLinePush(key, payload, { restoreAttempt, revert, validate } = {}) {
   await autoSave.run(key, {
     value: payload,
+    validate,
     restoreAttempt,
     revert,
     save: async (body) => {
@@ -3787,6 +3902,178 @@ async function saveLineChannelSecret() {
     restoreAttempt: () => { lineChannelSecret.value = secret },
     revert: () => { lineChannelSecret.value = secret },
   })
+}
+
+async function toggleLineCustomerBotEnabled(enabled) {
+  const prev = lineCustomerBotEnabled.value
+  lineCustomerBotEnabled.value = enabled
+  await patchLinePush('line-customer-bot:enabled', { customer_bot_enabled: enabled }, {
+    restoreAttempt: () => { lineCustomerBotEnabled.value = enabled },
+    revert: () => { lineCustomerBotEnabled.value = prev },
+  })
+}
+
+async function saveLineCustomerBotTemplate(key) {
+  const value = String(lineCustomerBotTemplates.value[key] ?? '')
+  const defaults = lineCustomerBotDefaultTemplates.value
+  await patchLinePush(`line-customer-bot:${key}`, {
+    customer_bot_templates: { [key]: value },
+  }, {
+    restoreAttempt: () => {
+      lineCustomerBotTemplates.value = { ...lineCustomerBotTemplates.value, [key]: value }
+    },
+    revert: () => {
+      const next = { ...lineCustomerBotTemplates.value }
+      if (defaults[key] != null) next[key] = defaults[key]
+      else delete next[key]
+      lineCustomerBotTemplates.value = next
+    },
+  })
+}
+
+function resetLineCustomerBotTemplate(key) {
+  const defaults = lineCustomerBotDefaultTemplates.value
+  if (defaults[key] == null) return
+  lineCustomerBotTemplates.value = { ...lineCustomerBotTemplates.value, [key]: defaults[key] }
+  return saveLineCustomerBotTemplate(key)
+}
+
+const LINE_CUSTOMER_BOT_RESERVED_WORDS = ['ยกเลิก', 'cancel', 'ยืนยัน', 'confirm', 'ok', 'ใช่', 'แก้ไข', 'edit']
+
+function normalizeLineCustomerBotTrigger(text) {
+  return String(text || '').trim().replace(/\s+/g, '').toLowerCase()
+}
+
+function validateLineCustomerBotTrigger(triggerKey, value) {
+  const phrase = String(value || '').trim()
+  const norm = normalizeLineCustomerBotTrigger(phrase)
+  if (phrase.length < 2) return 'ต้องมีอย่างน้อย 2 ตัวอักษร'
+  if (phrase.length > 40) return 'ยาวเกินไป (สูงสุด 40 ตัวอักษร)'
+  if (/^\d+$/.test(norm)) return 'ต้องไม่ใช่ตัวเลขล้วน ตัวเลขใช้สำหรับเบอร์โทรและเลือกคิว'
+  if (LINE_CUSTOMER_BOT_RESERVED_WORDS.includes(norm)) {
+    return `「${phrase}」เป็นคำที่บอทใช้ระหว่างจองอยู่แล้ว เลือกคำอื่น`
+  }
+  if (shopSlug.value && norm === normalizeLineCustomerBotTrigger(shopSlug.value)) {
+    return `「${phrase}」ตรงกับ slug ร้านที่ทีมร้านใช้ผูกแจ้งเตือน เลือกคำอื่น`
+  }
+  const clash = lineCustomerBotCommandGroupsResolved.value.find((g) =>
+    g.triggerKey && g.triggerKey !== triggerKey
+    && normalizeLineCustomerBotTrigger(lineCustomerBotSavedTriggers.value[g.triggerKey]) === norm
+  )
+  if (clash) return `คำนี้ใช้เป็นคำสั่งในแท็บ「${clash.label}」อยู่แล้ว`
+  return ''
+}
+
+async function saveLineCustomerBotTrigger(triggerKey) {
+  const value = String(lineCustomerBotTriggers.value[triggerKey] ?? '').trim()
+  const saved = lineCustomerBotSavedTriggers.value[triggerKey]
+  if (!value) {
+    lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: saved }
+    return
+  }
+  if (value === saved) {
+    lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: value }
+    return
+  }
+  lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: value }
+  await patchLinePush(`line-customer-bot:trigger:${triggerKey}`, {
+    customer_bot_triggers: { [triggerKey]: value },
+  }, {
+    validate: () => validateLineCustomerBotTrigger(triggerKey, value),
+    restoreAttempt: () => {
+      lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: value }
+    },
+    revert: () => {
+      lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: saved }
+    },
+  })
+}
+
+function resetLineCustomerBotTrigger(triggerKey) {
+  const defaults = lineCustomerBotDefaultTriggers.value
+  if (defaults[triggerKey] == null) return
+  lineCustomerBotTriggers.value = { ...lineCustomerBotTriggers.value, [triggerKey]: defaults[triggerKey] }
+  return saveLineCustomerBotTrigger(triggerKey)
+}
+
+function lineCustomerBotMetaLabel(key) {
+  return lineCustomerBotTemplateMeta.value.find((m) => m.key === key)?.label || key
+}
+
+function lineCustomerBotTextareaRows(key) {
+  const lines = String(lineCustomerBotTemplates.value[key] ?? '').split('\n').length
+  return Math.min(10, Math.max(2, lines + 1))
+}
+
+function lineCustomerBotTabIcon(id) {
+  return LINE_CUSTOMER_BOT_TAB_ICONS[id] || 'ti-message'
+}
+
+function onLineCustomerBotTabKeydown(event, id) {
+  const ids = lineCustomerBotCommandGroupsResolved.value.map((g) => g.id)
+  const index = ids.indexOf(id)
+  let next = null
+  if (event.key === 'ArrowRight') next = ids[(index + 1) % ids.length]
+  else if (event.key === 'ArrowLeft') next = ids[(index - 1 + ids.length) % ids.length]
+  else if (event.key === 'Home') next = ids[0]
+  else if (event.key === 'End') next = ids[ids.length - 1]
+  if (!next) return
+  event.preventDefault()
+  selectLineCustomerBotCommand(next)
+  nextTick(() => document.getElementById(`line-bot-tab-${next}`)?.focus())
+}
+
+function lineCustomerBotTabLabel(group) {
+  const triggerKey = group?.triggerKey
+  if (triggerKey && lineCustomerBotSavedTriggers.value[triggerKey]) {
+    return lineCustomerBotSavedTriggers.value[triggerKey]
+  }
+  return group?.label || ''
+}
+
+function lineCustomerBotTriggerCustomized(triggerKey) {
+  if (!triggerKey) return false
+  const defaults = lineCustomerBotDefaultTriggers.value
+  return String(lineCustomerBotSavedTriggers.value[triggerKey] ?? '')
+    !== String(defaults[triggerKey] ?? '')
+}
+
+function lineCustomerBotCommandCustomized(commandId) {
+  const group = lineCustomerBotCommandGroupsResolved.value.find((g) => g.id === commandId)
+  if (!group) return false
+  if (lineCustomerBotTriggerCustomized(group.triggerKey)) return true
+  const defaults = lineCustomerBotDefaultTemplates.value
+  const templates = lineCustomerBotTemplates.value
+  return group.keys.some((key) => String(templates[key] ?? '') !== String(defaults[key] ?? ''))
+}
+
+function lineCustomerBotFieldCustomized(key) {
+  const defaults = lineCustomerBotDefaultTemplates.value
+  return String(lineCustomerBotTemplates.value[key] ?? '') !== String(defaults[key] ?? '')
+}
+
+async function resetLineCustomerBotCommand() {
+  const keys = lineCustomerBotActiveCommandGroup.value?.keys || []
+  const defaults = lineCustomerBotDefaultTemplates.value
+  const patch = {}
+  for (const key of keys) {
+    if (defaults[key] != null) patch[key] = defaults[key]
+  }
+  lineCustomerBotTemplates.value = { ...lineCustomerBotTemplates.value, ...patch }
+  await patchLinePush('line-customer-bot:reset-group', {
+    customer_bot_templates: patch,
+  }, {
+    restoreAttempt: () => {
+      lineCustomerBotTemplates.value = { ...lineCustomerBotTemplates.value, ...patch }
+    },
+    revert: () => loadLinePushSetting(),
+  })
+}
+
+function selectLineCustomerBotCommand(id) {
+  lineCustomerBotActiveCommand.value = id
+  const first = lineCustomerBotCommandGroupsResolved.value.find((g) => g.id === id)?.keys?.[0]
+  if (first) lineCustomerBotPreviewKey.value = first
 }
 
 async function toggleShopLinePush(shop, enabled) {
@@ -7248,9 +7535,8 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <ul class="line-mode-list">
             <li><strong>ทีมร้าน</strong> — ทักบอท OA ร้าน แล้วส่ง <strong>slug สาขา</strong> (เช่น <code>{{ shopSlug }}</code>) เพื่อผูกรับแจ้งคิวจองใหม่</li>
             <li>
-              <strong>ลูกค้า</strong> — <code>จอง</code> จองคิว (ชื่อ → เบอร์ → ยืนยัน → เวลา → บริการ → ชำระ)
-              · <code>คิวว่าง</code> ดูวันเวลาที่ว่าง (ไม่มีคิว → คิวช่วงนี้เต็มแล้ว)
-              · <code>บริการ</code> ดูรายการบริการ
+              <strong>ลูกค้า</strong> — <code>จอง</code> · <code>คิวว่าง</code> · <code>บริการ</code> · <strong>เบอร์ 10 หลัก</strong> (เช็คคิว)
+              · แก้ข้อความตอบกลับได้ที่「บอทตอบลูกค้า」แยกตามคำสั่งเหล่านี้
               · แจ้งใน LINE เมื่อ<strong>ยืนยันชำระ</strong> / <strong>ยกเลิก</strong> (เปิดแจ้งเตือนแชทลูกค้าในแอดมิน)
             </li>
           </ul>
@@ -7321,6 +7607,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             <strong>Channel secret</strong> (แท็บ Basic settings) ตามตารางด้านล่าง → ไปขั้นตอนที่ 3
           </li>
         </ol>
+        <div class="line-setup-credentials-scroll">
         <table class="line-setup-credentials">
           <thead>
             <tr>
@@ -7339,6 +7626,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
             </tr>
           </tbody>
         </table>
+        </div>
         <p class="line-setup-phase-title">ขั้นตอนที่ 3 — บันทึกในระบบจอง + ทดสอบ</p>
         <ol class="line-setup-steps" start="16">
           <li>วาง Token + Secret ในช่องด้านล่างหน้านี้แล้วบันทึก</li>
@@ -7513,6 +7801,242 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           />
         </label>
       </div>
+      <section
+        v-if="lineEffectiveUsesOwnBot"
+        class="line-customer-bot-panel"
+        aria-labelledby="line-customer-bot-heading"
+      >
+        <header class="line-customer-bot-head">
+          <div class="line-customer-bot-head-text">
+            <h4 id="line-customer-bot-heading" class="line-customer-bot-title">บอทตอบลูกค้าใน LINE</h4>
+            <p class="line-customer-bot-intro">
+              ใช้กับ OA ของสาขานี้ ปิดแล้วบอทจะไม่ตอบคำสั่งใด ๆ แต่ลูกค้ายังส่งสลิปในแชทให้แอดมินดูได้
+            </p>
+          </div>
+          <AdminSwitch
+            v-model="lineCustomerBotEnabled"
+            class="line-customer-bot-master-switch"
+            label="เปิดบอท"
+            :save-status="autoSaveState('line-customer-bot:enabled').status"
+            :save-error="autoSaveState('line-customer-bot:enabled').error"
+            @update:model-value="toggleLineCustomerBotEnabled"
+            @retry="autoSave.retry('line-customer-bot:enabled')"
+          />
+        </header>
+        <p v-if="!lineCustomerBotEnabled" class="line-customer-bot-off-note">
+          <i class="ti ti-message-off" aria-hidden="true"></i>
+          บอทปิดอยู่ ลูกค้าพิมพ์คำสั่งแล้วจะไม่มีข้อความตอบกลับ
+        </p>
+        <div v-show="lineCustomerBotEnabled" class="line-customer-bot-templates">
+          <div
+            class="line-customer-bot-group-tabs"
+            role="tablist"
+            aria-label="คำสั่งที่ลูกค้าส่งใน LINE"
+          >
+            <button
+              v-for="group in lineCustomerBotCommandGroupsResolved"
+              :id="`line-bot-tab-${group.id}`"
+              :key="group.id"
+              type="button"
+              role="tab"
+              class="line-customer-bot-group-tab"
+              :class="{ active: lineCustomerBotActiveCommand === group.id }"
+              :aria-selected="lineCustomerBotActiveCommand === group.id"
+              aria-controls="line-bot-tabpanel"
+              :tabindex="lineCustomerBotActiveCommand === group.id ? 0 : -1"
+              @click="selectLineCustomerBotCommand(group.id)"
+              @keydown="onLineCustomerBotTabKeydown($event, group.id)"
+            >
+              <i :class="['ti', lineCustomerBotTabIcon(group.id)]" aria-hidden="true"></i>
+              <span class="line-customer-bot-tab-label">{{ lineCustomerBotTabLabel(group) }}</span>
+              <span
+                v-if="lineCustomerBotCommandCustomized(group.id)"
+                class="line-customer-bot-tab-dot"
+                title="มีการแก้จากค่าเริ่มต้น"
+              >
+                <span class="line-customer-bot-sr">มีการแก้จากค่าเริ่มต้น</span>
+              </span>
+            </button>
+          </div>
+
+          <div
+            id="line-bot-tabpanel"
+            class="line-customer-bot-tabpanel"
+            role="tabpanel"
+            :aria-labelledby="`line-bot-tab-${lineCustomerBotActiveCommand}`"
+          >
+            <div
+              v-if="lineCustomerBotActiveTriggerKey"
+              class="line-customer-bot-trigger"
+            >
+              <label class="line-customer-bot-trigger-label" for="line-bot-trigger-input">
+                เมื่อลูกค้าพิมพ์
+                <span
+                  v-if="lineCustomerBotTriggerCustomized(lineCustomerBotActiveTriggerKey)"
+                  class="line-customer-bot-field-badge"
+                >แก้แล้ว</span>
+              </label>
+              <div class="line-customer-bot-trigger-control">
+                <span class="line-customer-bot-trigger-field">
+                  <i class="ti ti-message-circle" aria-hidden="true"></i>
+                  <input
+                    id="line-bot-trigger-input"
+                    v-model="lineCustomerBotTriggers[lineCustomerBotActiveTriggerKey]"
+                    type="text"
+                    class="line-customer-bot-trigger-input"
+                    maxlength="40"
+                    autocomplete="off"
+                    enterkeyhint="done"
+                    aria-describedby="line-bot-trigger-help"
+                    @input="autoSave.clearInvalid(`line-customer-bot:trigger:${lineCustomerBotActiveTriggerKey}`)"
+                    @blur="saveLineCustomerBotTrigger(lineCustomerBotActiveTriggerKey)"
+                    @keydown.enter.prevent="$event.target.blur()"
+                  />
+                </span>
+                <button
+                  v-if="lineCustomerBotTriggerCustomized(lineCustomerBotActiveTriggerKey)"
+                  type="button"
+                  class="btn ghost line-customer-bot-reset-btn"
+                  @click="resetLineCustomerBotTrigger(lineCustomerBotActiveTriggerKey)"
+                >
+                  ใช้「{{ lineCustomerBotDefaultTriggers[lineCustomerBotActiveTriggerKey] }}」
+                </button>
+              </div>
+              <p id="line-bot-trigger-help" class="line-customer-bot-help">
+                ต้องพิมพ์ตรงทั้งข้อความ เว้นวรรคได้ ข้อความอื่นที่มีคำนี้ปนอยู่จะไม่ทำงาน
+              </p>
+              <AdminSaveStatus
+                :status="autoSaveState(`line-customer-bot:trigger:${lineCustomerBotActiveTriggerKey}`).status"
+                :error="autoSaveState(`line-customer-bot:trigger:${lineCustomerBotActiveTriggerKey}`).error"
+                @retry="autoSave.retry(`line-customer-bot:trigger:${lineCustomerBotActiveTriggerKey}`)"
+              />
+            </div>
+            <p v-else-if="lineCustomerBotActiveCommandGroup?.hint" class="line-customer-bot-help line-customer-bot-fixed-trigger">
+              <i class="ti ti-lock" aria-hidden="true"></i>
+              {{ lineCustomerBotActiveCommandGroup.hint }}
+            </p>
+
+            <div class="line-customer-bot-editor-layout">
+              <div class="line-customer-bot-fields">
+                <h5 class="line-customer-bot-fields-title">บอทตอบว่า</h5>
+                <div
+                  v-for="meta in lineCustomerBotActiveFields"
+                  :key="meta.key"
+                  class="line-customer-bot-field"
+                  :class="{ 'line-customer-bot-field--active': lineCustomerBotPreviewKey === meta.key }"
+                >
+                  <div class="line-customer-bot-field-head">
+                    <label class="line-customer-bot-field-title" :for="`line-bot-tpl-${meta.key}`">
+                      {{ meta.label }}
+                    </label>
+                    <span
+                      v-if="lineCustomerBotFieldCustomized(meta.key)"
+                      class="line-customer-bot-field-badge"
+                    >แก้แล้ว</span>
+                    <code class="line-customer-bot-key" title="รหัสข้อความในระบบ (แก้ไม่ได้)">{{ meta.key }}</code>
+                  </div>
+                  <textarea
+                    :id="`line-bot-tpl-${meta.key}`"
+                    v-model="lineCustomerBotTemplates[meta.key]"
+                    class="admin-input line-customer-bot-textarea"
+                    :rows="lineCustomerBotTextareaRows(meta.key)"
+                    :aria-describedby="meta.placeholders ? `line-bot-tpl-hint-${meta.key}` : undefined"
+                    @focus="lineCustomerBotPreviewKey = meta.key"
+                    @blur="saveLineCustomerBotTemplate(meta.key)"
+                  />
+                  <p
+                    v-if="LINE_CUSTOMER_BOT_AUTO_LIST_NOTES[meta.key]"
+                    class="line-customer-bot-help line-customer-bot-auto-note"
+                  >
+                    <i class="ti ti-list" aria-hidden="true"></i>
+                    {{ LINE_CUSTOMER_BOT_AUTO_LIST_NOTES[meta.key] }}
+                  </p>
+                  <div class="line-customer-bot-field-foot">
+                    <span
+                      v-if="meta.placeholders"
+                      :id="`line-bot-tpl-hint-${meta.key}`"
+                      class="line-customer-bot-help"
+                    >
+                      ใส่ <code v-for="ph in String(meta.placeholders).split(/,\s*/)" :key="ph" class="line-customer-bot-ph">{{ ph }}</code> ได้
+                    </span>
+                    <AdminSaveStatus
+                      :status="autoSaveState(`line-customer-bot:${meta.key}`).status"
+                      :error="autoSaveState(`line-customer-bot:${meta.key}`).error"
+                      @retry="autoSave.retry(`line-customer-bot:${meta.key}`)"
+                    />
+                    <button
+                      v-if="lineCustomerBotFieldCustomized(meta.key)"
+                      type="button"
+                      class="btn ghost line-customer-bot-reset-btn"
+                      @click="resetLineCustomerBotTemplate(meta.key)"
+                    >
+                      <i class="ti ti-arrow-back-up" aria-hidden="true"></i>
+                      คืนค่าเดิม
+                    </button>
+                  </div>
+                </div>
+                <div
+                  v-if="lineCustomerBotActiveFieldsCustomized"
+                  class="line-customer-bot-reset-group"
+                >
+                  <button
+                    type="button"
+                    class="btn ghost line-customer-bot-reset-group-btn"
+                    @click="resetLineCustomerBotCommand"
+                  >
+                    คืนข้อความเริ่มต้นทั้งหมดในแท็บนี้
+                  </button>
+                  <AdminSaveStatus
+                    :status="autoSaveState('line-customer-bot:reset-group').status"
+                    :error="autoSaveState('line-customer-bot:reset-group').error"
+                    @retry="autoSave.retry('line-customer-bot:reset-group')"
+                  />
+                </div>
+              </div>
+
+              <aside class="line-customer-bot-preview" aria-label="ตัวอย่างในแชท LINE">
+                <button
+                  type="button"
+                  class="line-customer-bot-preview-toggle"
+                  :aria-expanded="lineCustomerBotPreviewOpen"
+                  aria-controls="line-bot-preview-body"
+                  @click="lineCustomerBotPreviewOpen = !lineCustomerBotPreviewOpen"
+                >
+                  <i class="ti ti-device-mobile-message" aria-hidden="true"></i>
+                  ดูตัวอย่างในแชท
+                  <i
+                    class="ti ti-chevron-down line-customer-bot-preview-chevron"
+                    :class="{ open: lineCustomerBotPreviewOpen }"
+                    aria-hidden="true"
+                  ></i>
+                </button>
+                <div
+                  id="line-bot-preview-body"
+                  class="line-customer-bot-preview-body"
+                  :class="{ open: lineCustomerBotPreviewOpen }"
+                >
+                  <div class="line-customer-bot-chat-head">
+                    <span class="line-customer-bot-chat-avatar" aria-hidden="true">
+                      {{ (shopStore.shopName || shopSlug || 'ร').slice(0, 1) }}
+                    </span>
+                    <span class="line-customer-bot-chat-name">{{ shopStore.shopName || shopSlug || 'ร้านของคุณ' }}</span>
+                  </div>
+                  <div class="line-customer-bot-chat" aria-live="polite">
+                    <p class="line-customer-bot-bubble line-customer-bot-bubble--customer">
+                      <span class="line-customer-bot-sr">ลูกค้า: </span>{{ lineCustomerBotPreviewCustomerText }}
+                    </p>
+                    <p class="line-customer-bot-bubble line-customer-bot-bubble--bot">
+                      <span class="line-customer-bot-sr">บอท: </span>{{ lineCustomerBotPreviewSample || '(ข้อความว่าง ระบบจะใช้ค่าเริ่มต้น)' }}<span v-if="lineCustomerBotPreviewAutoText" class="line-customer-bot-bubble-auto" title="ระบบใส่ให้อัตโนมัติ (แก้ไม่ได้)">{{ lineCustomerBotPreviewAutoText }}</span></p>
+                  </div>
+                  <p class="line-customer-bot-chat-caption">
+                    {{ lineCustomerBotMetaLabel(lineCustomerBotPreviewKey) }}
+                  </p>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </section>
       <p v-if="lineEffectiveUsesOwnBot" class="muted" style="margin-top:8px">
         เริ่มที่ manager.line.biz → Messaging API แล้วตั้ง Webhook + Token ที่ LINE Developers (ดูขั้นตอนในกล่องด้านบน)
       </p>
@@ -13067,9 +13591,16 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   color: var(--color-text-primary);
 }
 
+.line-setup-credentials-scroll {
+  margin: 12px 0 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .line-setup-credentials {
   width: 100%;
-  margin: 12px 0 0;
+  min-width: 280px;
+  margin: 0;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -13085,6 +13616,483 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .line-setup-credentials th {
   background: var(--color-surface-muted);
   font-weight: 600;
+}
+
+.line-customer-bot-panel {
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-elevated);
+  box-shadow: var(--shadow-card);
+}
+
+.line-customer-bot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.line-customer-bot-head-text {
+  min-width: 0;
+}
+
+.line-customer-bot-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-h3);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.line-customer-bot-intro {
+  margin: 0;
+  max-width: 60ch;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+.line-customer-bot-master-switch {
+  flex: 0 0 auto;
+}
+
+.line-customer-bot-off-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.line-customer-bot-templates {
+  margin-top: var(--space-5);
+}
+
+.line-customer-bot-group-tabs {
+  display: flex;
+  gap: var(--space-1);
+  overflow-x: auto;
+  margin: 0 calc(-1 * var(--space-5));
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--color-border);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.line-customer-bot-group-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.line-customer-bot-group-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  max-width: 14rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: color var(--transition);
+}
+
+.line-customer-bot-group-tab::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-primary);
+  transform: scaleX(0);
+  transition: transform var(--transition);
+}
+
+.line-customer-bot-group-tab:hover {
+  color: var(--color-text-primary);
+}
+
+.line-customer-bot-group-tab.active {
+  color: var(--color-primary-dark);
+  font-weight: 600;
+}
+
+.line-customer-bot-group-tab.active::after {
+  transform: scaleX(1);
+}
+
+.line-customer-bot-group-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -4px;
+  border-radius: var(--radius-sm);
+}
+
+.line-customer-bot-group-tab .ti {
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.line-customer-bot-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line-customer-bot-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+
+.line-customer-bot-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.line-customer-bot-tabpanel {
+  padding-top: var(--space-5);
+}
+
+.line-customer-bot-trigger {
+  margin-bottom: var(--space-6);
+}
+
+.line-customer-bot-trigger-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.line-customer-bot-trigger-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.line-customer-bot-trigger-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 18rem;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-elevated);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.line-customer-bot-trigger-field .ti {
+  font-size: 18px;
+  color: var(--color-line);
+  flex-shrink: 0;
+}
+
+.line-customer-bot-trigger-field:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 18%, transparent);
+}
+
+.line-customer-bot-trigger-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.line-customer-bot-help {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.line-customer-bot-fixed-trigger {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-6);
+  font-size: 13px;
+}
+
+.line-customer-bot-fixed-trigger .ti {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+}
+
+.line-customer-bot-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.line-customer-bot-fields {
+  min-width: 0;
+}
+
+.line-customer-bot-fields-title {
+  margin: 0 0 var(--space-1);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.line-customer-bot-field {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.line-customer-bot-field:last-of-type {
+  border-bottom: 0;
+}
+
+.line-customer-bot-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.line-customer-bot-field-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+
+.line-customer-bot-key {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  word-break: break-all;
+}
+
+.line-customer-bot-field-badge {
+  font-size: var(--text-label);
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-light);
+  color: color-mix(in srgb, var(--color-accent) 55%, var(--color-text-primary));
+}
+
+.line-customer-bot-textarea {
+  display: block;
+  width: 100%;
+  min-height: 3.5rem;
+  resize: vertical;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.line-customer-bot-field--active .line-customer-bot-textarea {
+  border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border));
+}
+
+.line-customer-bot-field-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: var(--space-2);
+}
+
+.line-customer-bot-field-foot .line-customer-bot-help {
+  margin: var(--space-2) auto 0 0;
+}
+
+.line-customer-bot-field-foot .admin-save-status {
+  min-height: 36px;
+}
+
+.line-customer-bot-ph {
+  margin: 0 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
+  font-size: 11px;
+}
+
+.line-customer-bot-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+
+.line-customer-bot-trigger-control .line-customer-bot-reset-btn {
+  margin-left: 0;
+}
+
+.line-customer-bot-reset-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.line-customer-bot-reset-group-btn {
+  min-height: var(--touch-min);
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.line-customer-bot-preview {
+  position: sticky;
+  top: 72px;
+  min-width: 0;
+}
+
+.line-customer-bot-preview-toggle {
+  display: none;
+}
+
+.line-customer-bot-preview-body {
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: #8cabd9;
+  box-shadow: var(--shadow-md);
+}
+
+.line-customer-bot-chat-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: #263142;
+  color: #fff;
+}
+
+.line-customer-bot-chat-avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.line-customer-bot-chat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.line-customer-bot-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  max-height: min(52vh, 420px);
+  overflow-y: auto;
+}
+
+.line-customer-bot-bubble {
+  margin: 0;
+  max-width: 88%;
+  padding: 8px 12px;
+  border-radius: 18px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #111;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+}
+
+.line-customer-bot-bubble--customer {
+  align-self: flex-end;
+  background: #86d97b;
+  border-top-right-radius: 6px;
+}
+
+.line-customer-bot-bubble--bot {
+  align-self: flex-start;
+  background: #fff;
+  border-top-left-radius: 6px;
+}
+
+.line-customer-bot-bubble-auto {
+  display: block;
+  margin-top: 1.5em;
+  padding-left: 8px;
+  border-left: 1px dashed #b7c2d3;
+  color: #5b6577;
+}
+
+.line-customer-bot-auto-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.line-customer-bot-auto-note .ti {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.line-customer-bot-chat-caption {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: rgba(255, 255, 255, 0.72);
+  font-size: var(--text-caption);
+  color: #263142;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line-customer-bot-group-tab::after,
+  .line-customer-bot-preview-chevron {
+    transition: none;
+  }
 }
 
 .line-webhook-copy {
@@ -13133,6 +14141,120 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .line-webhook-copy-hint {
   margin: 8px 0 0;
   font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .line-mode-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .line-mode-card {
+    padding: 12px;
+  }
+
+  .line-mode-card code {
+    word-break: break-all;
+  }
+
+  .line-webhook-copy-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .line-webhook-copy-btn {
+    width: 100%;
+    justify-content: center;
+    min-height: var(--touch-min);
+  }
+
+  .line-customer-bot-panel {
+    padding: var(--space-4);
+  }
+
+  .line-customer-bot-group-tabs {
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+  }
+
+  .line-customer-bot-trigger-field {
+    flex: 1 1 100%;
+  }
+
+  .line-customer-bot-trigger-control .line-customer-bot-reset-btn {
+    min-height: var(--touch-min);
+  }
+
+  .line-customer-bot-key {
+    margin-left: 0;
+  }
+
+  .line-customer-bot-reset-btn {
+    min-height: var(--touch-min);
+  }
+
+  .line-customer-bot-reset-group-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  #settings-line .admin-form-grid.admin-option-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .line-customer-bot-editor-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .line-customer-bot-preview {
+    position: static;
+    order: -1;
+  }
+
+  .line-customer-bot-preview-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--touch-min);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-elevated);
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .line-customer-bot-preview-toggle .ti-device-mobile-message {
+    color: var(--color-line);
+    font-size: 18px;
+  }
+
+  .line-customer-bot-preview-chevron {
+    margin-left: auto;
+    transition: transform var(--transition);
+  }
+
+  .line-customer-bot-preview-chevron.open {
+    transform: rotate(180deg);
+  }
+
+  .line-customer-bot-preview-body {
+    display: none;
+    margin-top: var(--space-2);
+  }
+
+  .line-customer-bot-preview-body.open {
+    display: block;
+  }
+
+  .line-customer-bot-chat {
+    max-height: 40vh;
+  }
 }
 
 .line-branch-list {
