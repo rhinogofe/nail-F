@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import api from '../api/axios'
 import BottomNav from '../components/BottomNav.vue'
 import BrandMark from '../components/BrandMark.vue'
@@ -14,6 +15,8 @@ const KIND_ICON = { wheel: 'ti-circle-dashed', egg: 'ti-egg', lottery: 'ti-ticke
 const COLORS = ['#c4122a', '#c48a1a', '#2f8a44', '#3d6bdb', '#8b2fc9', '#d45c1c', '#1d7a8a', '#b71c5c']
 
 const auth = useAuthStore()
+const route = useRoute()
+const bookingLink = computed(() => `/${route.params.shopSlug || localStorage.getItem('shopSlug') || 'default'}/bookings`)
 const loading = ref(true)
 const playing = ref(false)
 const errorMessage = ref('')
@@ -35,7 +38,8 @@ const soldOut = computed(() => {
   return prizes.value.length > 0 && prizes.value.every((item) => Number(item.quantity_remaining) <= 0)
 })
 const lotteryTickets = computed(() => history.value.filter((item) => item.ticket_number && item.game_id === game.value?.id))
-const canPlay = computed(() => Boolean(game.value) && !soldOut.value && !game.value.drawn_at && points.value >= Number(game.value.play_cost) && !playing.value)
+const bookingTickets = computed(() => game.value?.kind === 'lottery' && game.value?.ticket_source === 'booking')
+const canPlay = computed(() => Boolean(game.value) && !bookingTickets.value && !soldOut.value && !game.value.drawn_at && points.value >= Number(game.value.play_cost) && !playing.value)
 const recentPlays = computed(() => history.value
   .filter((item) => !item.ticket_number && (!game.value?.id || item.game_id === game.value.id))
   .slice(0, 8))
@@ -276,6 +280,7 @@ onBeforeUnmount(() => {
               <p v-if="game.kind === 'slot'">
                 แทง 10 / 50 / 100 แต้ม · ต้องมีอย่างน้อย {{ formatPoints(game.play_cost) }} แต้ม
               </p>
+              <p v-else-if="bookingTickets">ได้ 1 ใบต่อคิวที่ชำระเงินแล้ว</p>
               <p v-else>{{ formatPoints(game.play_cost) }} แต้ม/ครั้ง</p>
               <p>ถึง {{ formatWhen(game.ends_at) }}</p>
             </div>
@@ -322,10 +327,17 @@ onBeforeUnmount(() => {
 
           <section v-if="game.kind === 'lottery'" class="stage lot-stage">
             <article class="cabinet">
-              <button v-if="!game.drawn_at" type="button" class="spin-cta" :disabled="!canPlay" @click="play()">
+              <button v-if="!game.drawn_at && !bookingTickets" type="button" class="spin-cta" :disabled="!canPlay" @click="play()">
                 {{ playing ? 'กำลังซื้อ' : 'ซื้อลอตเตอรี่' }}
               </button>
               <p v-if="game.drawn_at" class="hint">ออกรางวัลครบแล้ว</p>
+              <template v-else-if="bookingTickets">
+                <RouterLink :to="bookingLink" class="spin-cta">จองคิวรับลอตเตอรี่</RouterLink>
+                <p class="hint">
+                  จองคิวและชำระเงินแล้ว รับลอตเตอรี่อัตโนมัติ 1 ใบต่อคิว
+                  · คุณมี {{ lotteryTickets.length }} ใบในรอบนี้
+                </p>
+              </template>
               <p v-else class="hint">ซื้อแล้วได้เลข 6 หลัก เลขที่ถูกของแต่ละรางวัลจะมากรอกทีหลัง</p>
               <div v-if="lotteryTickets.length" class="ticket-list">
                 <article
@@ -358,7 +370,7 @@ onBeforeUnmount(() => {
             คูปองจากรางวัลหมดอายุตามวันสิ้นสุดเกม · ดูได้ที่โปรไฟล์
           </p>
 
-          <p v-if="game.kind !== 'slot' && !game.drawn_at && points < Number(game.play_cost)" class="note warn">แต้มไม่พอ</p>
+          <p v-if="game.kind !== 'slot' && !bookingTickets && !game.drawn_at && points < Number(game.play_cost)" class="note warn">แต้มไม่พอ</p>
 
           <section v-if="game.kind !== 'lottery' && game.kind !== 'slot' && recentPlays.length" class="history">
             <h2>ครั้งล่าสุด</h2>
@@ -548,6 +560,13 @@ onBeforeUnmount(() => {
   background: linear-gradient(180deg, #ff5a5a 0%, #c4122a 100%);
   box-shadow: 0 7px 0 #7a0c18;
   cursor: pointer;
+}
+a.spin-cta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  text-decoration: none;
 }
 .spin-cta:active:not(:disabled) {
   transform: translateY(4px);

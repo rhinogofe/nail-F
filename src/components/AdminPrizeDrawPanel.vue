@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import Swal from 'sweetalert2'
 import api from '../api/axios'
 import { SYMBOLS, slotPrizeName } from '../constants/symbols'
+import AdminSwitch from './AdminSwitch.vue'
 
 const props = defineProps({
   active: { type: Boolean, default: false },
@@ -35,6 +36,7 @@ function emptyForm() {
   return {
     kind: 'wheel',
     play_cost: 10,
+    ticket_source: 'points',
     ends_at: end.toISOString().slice(0, 16),
     prizes: [
       { name: '', weight: 50, points_reward: 0, reward_type: 'points', coupon_discount_percent: 20 },
@@ -70,6 +72,32 @@ const missChance = computed(() => Math.max(0, 100 - chanceTotal.value))
 const isLimited = computed(() => form.value.kind === 'egg')
 const isLottery = computed(() => form.value.kind === 'lottery')
 const isSlot = computed(() => form.value.kind === 'slot')
+const formBookingTickets = computed({
+  get: () => isLottery.value && form.value.ticket_source === 'booking',
+  set: (on) => { form.value.ticket_source = on ? 'booking' : 'points' },
+})
+const liveBookingTickets = computed(() => game.value?.kind === 'lottery' && game.value?.ticket_source === 'booking')
+const ticketSourceSaving = ref(false)
+
+async function setLiveTicketSource(on) {
+  if (!game.value || ticketSourceSaving.value) return
+  const next = on ? 'booking' : 'points'
+  const prev = game.value.ticket_source
+  game.value.ticket_source = next
+  ticketSourceSaving.value = true
+  errorMessage.value = ''
+  notice.value = ''
+  try {
+    const { data } = await api.patch(`/api/admin/prizes/games/${game.value.id}/ticket-source`, { ticket_source: next })
+    game.value.ticket_source = data?.ticket_source || next
+    notice.value = data?.message || ''
+  } catch (err) {
+    game.value.ticket_source = prev
+    errorMessage.value = err?.response?.data?.error || 'เปลี่ยนโหมดไม่สำเร็จ'
+  } finally {
+    ticketSourceSaving.value = false
+  }
+}
 const minPrizes = computed(() => (isLimited.value || isLottery.value ? 1 : 2))
 const liveKind = computed(() => KIND_LABEL[game.value?.kind] || game.value?.kind || '')
 const playsAsTable = computed(() => plays.value.length > 20)
@@ -335,6 +363,7 @@ function beginEdit() {
   form.value = {
     kind: game.value.kind,
     play_cost: Number(game.value.play_cost) || 10,
+    ticket_source: game.value.ticket_source === 'booking' ? 'booking' : 'points',
     ends_at: local,
     prizes: (prizes.value || []).map((item) => ({
       name: item.name,
@@ -373,6 +402,7 @@ async function startGame() {
     await api.post('/api/admin/prizes/games', {
       kind: form.value.kind,
       play_cost: Number(form.value.play_cost),
+      ticket_source: formBookingTickets.value ? 'booking' : 'points',
       ends_at: new Date(form.value.ends_at).toISOString(),
       prizes: prizePayload(),
     })
@@ -397,6 +427,7 @@ async function saveGameEdit() {
     const { data } = await api.patch(`/api/admin/prizes/games/${game.value.id}`, {
       kind: game.value.kind,
       play_cost: Number(form.value.play_cost),
+      ticket_source: formBookingTickets.value ? 'booking' : 'points',
       ends_at: new Date(form.value.ends_at).toISOString(),
       prizes: prizePayload(),
     })
@@ -488,11 +519,24 @@ onMounted(() => {
         </span>
       </header>
       <p class="live-cost">
-        {{ game.kind === 'slot'
-          ? `แต้มขั้นต่ำ ${Number(game.play_cost).toLocaleString('th-TH')} · แทง 10 / 50 / 100`
-          : `${Number(game.play_cost).toLocaleString('th-TH')} แต้มต่อการเล่น` }}
+        <template v-if="liveBookingTickets">ได้ 1 ใบต่อคิวที่ยืนยันชำระแล้ว</template>
+        <template v-else-if="game.kind === 'slot'">
+          แต้มขั้นต่ำ {{ Number(game.play_cost).toLocaleString('th-TH') }} · แทง 10 / 50 / 100
+        </template>
+        <template v-else>{{ Number(game.play_cost).toLocaleString('th-TH') }} แต้มต่อการเล่น</template>
       </p>
       <p class="muted">สิ้นสุด {{ formatWhen(game.ends_at) }}</p>
+      <div v-if="game.kind === 'lottery' && !game.drawn_at" class="ticket-source-box">
+        <AdminSwitch
+          :model-value="liveBookingTickets"
+          :disabled="ticketSourceSaving"
+          label="แจกลอตเตอรี่ให้คิวที่ยืนยันชำระแล้ว"
+          :hint="liveBookingTickets
+            ? 'ลูกค้าซื้อด้วยแต้มไม่ได้ · คิวที่ยืนยันชำระก่อนเปิดโหมดนี้จะไม่ได้ใบ'
+            : 'ปิดอยู่ · ลูกค้าใช้แต้มซื้อลอตเตอรี่'"
+          @update:model-value="setLiveTicketSource"
+        />
+      </div>
       <p v-if="game.kind === 'slot'" class="muted">ใช้แต้มจากการจอง · ออกซ้ำ 3 ช่องคูณตามตาราง</p>
 
       <ul class="prize-cards">
@@ -559,7 +603,10 @@ onMounted(() => {
             <tbody>
               <tr v-for="(play, index) in plays" :key="index">
                 <td>{{ play.user_name || '-' }}</td>
-                <td v-if="game.kind === 'lottery'" class="mono">{{ play.ticket_number || '-' }}</td>
+                <td v-if="game.kind === 'lottery'" class="mono">
+                  {{ play.ticket_number || '-' }}
+                  <span v-if="play.from_booking" class="from-booking">จากคิว</span>
+                </td>
                 <td>
                   <template v-if="game.kind === 'lottery'">
                     <template v-if="play.lottery_result === 'won'">ถูก · {{ play.prize_name }}</template>
@@ -596,6 +643,7 @@ onMounted(() => {
             <strong>{{ play.user_name }}</strong>
             <span v-if="game.kind === 'lottery'">
               {{ play.ticket_number }}
+              <span v-if="play.from_booking" class="from-booking">จากคิว</span>
               <template v-if="play.lottery_result === 'won'">
                 · ถูก {{ play.prize_name }}
                 <template v-if="play.reward_type === 'coupon'"> · คูปองลด {{ play.coupon_discount_percent || 0 }}%</template>
@@ -635,8 +683,17 @@ onMounted(() => {
         <i class="ti" :class="KIND_ICON[form.kind]" aria-hidden="true"></i>
         {{ KIND_LABEL[form.kind] }}
       </p>
+      <div v-if="isLottery" class="ticket-source-box">
+        <AdminSwitch
+          v-model="formBookingTickets"
+          label="แจกลอตเตอรี่ให้คิวที่ยืนยันชำระแล้ว"
+          :hint="formBookingTickets
+            ? 'ได้ 1 ใบต่อคิวอัตโนมัติ · ลูกค้าซื้อด้วยแต้มไม่ได้'
+            : 'ปิดอยู่ · ลูกค้าใช้แต้มซื้อลอตเตอรี่'"
+        />
+      </div>
       <div class="form-grid">
-        <label>
+        <label v-if="!formBookingTickets">
           {{ isSlot ? 'แต้มขั้นต่ำที่ต้องมี (จากการจอง)' : 'แต้มต่อการเล่น' }}
           <input v-model.number="form.play_cost" class="admin-input" type="number" min="1" step="1" required />
         </label>
@@ -892,6 +949,24 @@ onMounted(() => {
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
+}
+.ticket-source-box {
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-elevated);
+}
+.from-booking {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 12%, transparent);
+  vertical-align: 1px;
 }
 .chip {
   display: inline-flex;
