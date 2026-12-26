@@ -6332,44 +6332,46 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       >
         <i class="ti ti-dots" aria-hidden="true"></i> จัดการ
       </button>
-      <AccountMenuDrawer ref="accountMenuRef" />
-      <div id="shop-actions" class="admin-top-actions" :class="{ 'is-expanded': showShopActions }">
-        <button
-          v-if="shopFeaturesStore.bookingSiteEnabled"
-          type="button"
-          class="btn admin-site-btn"
-          @click="editWebsite"
-        >
-          <i class="ti ti-pencil" aria-hidden="true"></i>
-          แก้ไขเว็บไซต์
-        </button>
-        <button
-          v-if="shopFeaturesStore.bookingSiteEnabled"
-          type="button"
-          class="btn admin-site-btn"
-          @click="shareWebsiteLink"
-        >
-          <i class="ti ti-link" aria-hidden="true"></i>
-          แชร์ลิงก์เว็บไซต์
-        </button>
-        <button type="button" class="btn admin-share-btn" @click="shareShopLink">
-          <i class="ti ti-share-2" aria-hidden="true"></i>
-          แชร์ลิงก์ร้าน
-        </button>
-        <button
-          v-if="showAdminSupportLineBtn"
-          type="button"
-          class="btn admin-support-btn"
-          @click="openAdminSupportLine"
-        >
-          <i class="ti ti-lifebuoy" aria-hidden="true"></i>
-          ติดต่อขอความช่วยเหลือ
-        </button>
+      <div class="admin-top-actions" :class="{ 'is-expanded': showShopActions }">
+        <div id="shop-actions">
+          <button
+            v-if="shopFeaturesStore.bookingSiteEnabled"
+            type="button"
+            class="btn admin-site-btn"
+            @click="editWebsite"
+          >
+            <i class="ti ti-pencil" aria-hidden="true"></i>
+            แก้ไขเว็บไซต์
+          </button>
+          <button
+            v-if="shopFeaturesStore.bookingSiteEnabled"
+            type="button"
+            class="btn admin-site-btn"
+            @click="shareWebsiteLink"
+          >
+            <i class="ti ti-link" aria-hidden="true"></i>
+            แชร์ลิงก์เว็บไซต์
+          </button>
+          <button type="button" class="btn admin-share-btn" @click="shareShopLink">
+            <i class="ti ti-share-2" aria-hidden="true"></i>
+            แชร์ลิงก์ร้าน
+          </button>
+          <button
+            v-if="showAdminSupportLineBtn"
+            type="button"
+            class="btn admin-support-btn"
+            @click="openAdminSupportLine"
+          >
+            <i class="ti ti-lifebuoy" aria-hidden="true"></i>
+            ติดต่อขอความช่วยเหลือ
+          </button>
+        </div>
         <button type="button" class="btn admin-back-btn" @click="backToBooking">
           <i class="ti ti-arrow-left" aria-hidden="true"></i>
           กลับจอง
         </button>
       </div>
+      <AccountMenuDrawer ref="accountMenuRef" />
     </header>
 
     <button

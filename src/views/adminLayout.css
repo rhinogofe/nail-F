@@ -6,6 +6,7 @@
   scroll-padding-top: 76px;
 }
 .admin-top-actions { order: 1; margin-left: auto; }
+#shop-actions { display: contents; }
 .admin-top-bar :deep(.account-menu-trigger) { order: 2; width: 44px; height: 44px; }
 .admin-menu-head { padding: 18px 14px 0; }
 .menu-group {
@@ -180,9 +181,29 @@
   .admin-top-bar .admin-brand-wrap { flex: 1 1 0; }
   .shop-action-toggle { display: flex; font-size: 14px; padding-inline: 10px; }
   .admin-top-actions { display: none; order: 3; width: 100%; }
-  .admin-top-actions.is-expanded { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .admin-top-actions .btn { white-space: normal; padding: 8px; font-size: 13px; }
-  .admin-top-actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .admin-top-actions.is-expanded { display: flex; }
+  .admin-top-actions .btn { flex: 1 1 calc(50% - 4px); white-space: normal; padding: 8px; font-size: 13px; }
+}
+@media (max-width: 960px) and (orientation: portrait) {
+  .admin-top-bar { column-gap: 6px; }
+  .admin-top-bar .admin-top-actions { display: contents; }
+  .admin-top-bar .admin-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .admin-top-bar :is(.shop-action-toggle, .admin-back-btn) {
+    flex: none;
+    gap: 4px;
+    padding-inline: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+  #shop-actions { display: none; }
+  .is-expanded #shop-actions {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+  #shop-actions .btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
   .section-heading { margin-bottom: 12px; gap: 10px; }
