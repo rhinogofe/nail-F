@@ -234,8 +234,9 @@ export const UI_FIELD_GROUPS = [
   },
   {
     title: 'สีธีม',
+    isTheme: true,
     skipInRegister: true,
-    hint: 'สีหลักของแอป (hex เช่น #C4847A)',
+    hint: 'เลือกชุดสีและฟอนต์ ดูตัวอย่าง แล้วกดบันทึกเพื่อใช้กับร้าน',
     fields: [
       { key: 'ui_color_primary', label: 'สีหลัก', type: 'color' },
       { key: 'ui_color_primary_dark', label: 'สีหลักเข้ม', type: 'color' },

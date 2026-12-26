@@ -5,31 +5,23 @@ import { useUiSettingsStore } from '../stores/uiSettings'
 import { useShopFeaturesStore } from '../stores/shopFeatures'
 
 import NailDirectoryView from '../views/NailDirectoryView.vue'
-import LoginView from '../views/LoginView.vue'
-import BookingView from '../views/BookingView.vue'
-import ProfileView from '../views/ProfileView.vue'
-import ReviewsView from '../views/ReviewsView.vue'
-import AdminView from '../views/AdminView.vue'
-import PaymentView from '../views/PaymentView.vue'
-import ChatView from '../views/ChatView.vue'
-import ShopLocationView from '../views/ShopLocationView.vue'
 import { dismissBlockingOverlays, scheduleOverlayCleanup } from '../utils/dismissBlockingOverlays'
 import { releaseAllBodyScrollLocks } from '../utils/bodyScrollLock'
 import { resetPageScroll } from '../utils/pageScroll'
 
 const shopChildren = [
-  { path: 'login', component: LoginView, meta: { guest: true } },
+  { path: 'login', component: () => import('../views/LoginView.vue'), meta: { guest: true } },
   { path: 'register-shop', component: () => import('../views/RegisterShopView.vue'), meta: { registerShop: true } },
-  { path: 'bookings', component: BookingView, meta: { requiresAuth: true } },
-  { path: 'reviews', component: ReviewsView, meta: { requiresAuth: true } },
-  { path: 'location', component: ShopLocationView, meta: { requiresAuth: true } },
-  { path: 'chat', component: ChatView, meta: { requiresAuth: true } },
-  { path: 'profile', component: ProfileView, meta: { requiresAuth: true } },
+  { path: 'bookings', component: () => import('../views/BookingView.vue'), meta: { requiresAuth: true } },
+  { path: 'reviews', component: () => import('../views/ReviewsView.vue'), meta: { requiresAuth: true } },
+  { path: 'location', component: () => import('../views/ShopLocationView.vue'), meta: { requiresAuth: true } },
+  { path: 'chat', component: () => import('../views/ChatView.vue'), meta: { requiresAuth: true } },
+  { path: 'profile', component: () => import('../views/ProfileView.vue'), meta: { requiresAuth: true } },
   { path: 'membership/pay/:orderId', component: () => import('../views/MembershipPaymentView.vue'), meta: { requiresAuth: true } },
   { path: 'membership', component: () => import('../views/MembershipView.vue'), meta: { requiresAuth: true } },
   { path: 'prizes', component: () => import('../views/PrizeDrawView.vue'), meta: { requiresAuth: true } },
-  { path: 'payment/:bookingId', component: PaymentView, meta: { requiresAuth: true } },
-  { path: 'admin', component: AdminView, meta: { requiresAuth: true, requiresAdmin: true } },
+  { path: 'payment/:bookingId', component: () => import('../views/PaymentView.vue'), meta: { requiresAuth: true } },
+  { path: 'admin', component: () => import('../views/AdminView.vue'), meta: { requiresAuth: true, requiresAdmin: true } },
   {
     path: 'booking-site/admin',
     component: () => import('../views/BookingSiteAdminView.vue'),
@@ -40,7 +32,7 @@ const shopChildren = [
     component: () => import('../views/BookingSiteView.vue'),
     meta: { bookingSite: true },
   },
-  { path: 'auth/callback', component: LoginView, meta: { guest: true } },
+  { path: 'auth/callback', component: () => import('../views/LoginView.vue'), meta: { guest: true } },
   {
     path: '',
     component: () => import('../views/ShopIntroView.vue'),
@@ -188,7 +180,8 @@ router.beforeEach(async (to) => {
   return true
 })
 
-router.afterEach(() => {
+router.afterEach((to, from, failure) => {
+  if (!failure && from.params.shopSlug && !to.params.shopSlug) useUiSettingsStore().reset()
   releaseAllBodyScrollLocks()
   dismissBlockingOverlays()
   scheduleOverlayCleanup()

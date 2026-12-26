@@ -359,14 +359,17 @@ onMounted(async () => {
   margin: 0;
 }
 
-.content {
-  padding-top: 0;
+.profile-layout, .profile-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 740px) {
   .profile-layout {
     display: grid;
-    grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+    grid-template-columns: minmax(310px, 40%) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
@@ -658,4 +661,13 @@ onMounted(async () => {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+
+.profile-hero {
+  background: linear-gradient(110deg, var(--color-primary-light), var(--color-surface-elevated));
+}
+.profile-hero-avatar { background: var(--action-fill); color: white; }
+.profile-card .field { display: grid; grid-template-columns: minmax(0,1fr); border: 0; padding: 0; box-shadow: none; }
+.profile-card .stat-box strong { color: var(--action-ink); }
+.history-head { flex-wrap: wrap; }
+@media (max-height: 560px) { .history-card { max-height: none; } }
 </style>

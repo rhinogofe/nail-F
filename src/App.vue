@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth'
 import { useShopStore } from './stores/shop'
@@ -11,6 +11,8 @@ import {
 import { syncShopManifestLink } from './utils/shopManifest'
 
 const route = useRoute()
+const shell = ref(null)
+watch(() => route.path, () => shell.value?.scrollTo(0, 0), { flush: 'post' })
 const auth = useAuthStore()
 const shopStore = useShopStore()
 const isBookingSiteRoute = computed(() => Boolean(route.meta.bookingSite))
@@ -75,12 +77,14 @@ watch(isBookingSiteRoute, () => {
 
 <template>
   <div
+    ref="shell"
     class="app-shell"
     :class="{
       'app-shell--admin': isAdminRoute,
       'app-shell--nav': isNavRoute,
       'app-shell--booking-site': isBookingSiteRoute,
       'app-shell--wide': isWideRoute,
+      'app-shell--standalone': !isWideRoute && !isAdminRoute && !isBookingSiteRoute && !isNavRoute,
     }"
   >
     <AppUpdateBanner :visible="updateAvailable" @reload="reload" />
@@ -128,16 +132,16 @@ watch(isBookingSiteRoute, () => {
   background: var(--color-background);
 }
 
-@media (min-width: 431px) {
-  body {
-    background: var(--color-surface-muted);
-  }
+.app-shell--standalone {
+  max-width: none;
+  overflow-y: auto;
+  background: var(--welcome-bg);
+  overscroll-behavior-y: contain;
 }
 
-@media (min-width: 768px) {
-  .app-shell--admin {
-    padding: 0 clamp(16px, 2vw, 32px);
-  }
+.app-shell--standalone .app-page {
+  max-width: none;
+  background: transparent;
 }
 
 @media (min-width: 900px) {

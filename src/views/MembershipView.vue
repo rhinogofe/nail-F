@@ -209,7 +209,7 @@ onMounted(loadMembership)
 }
 .balance-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
 }
 .balance-row article {
@@ -227,6 +227,9 @@ onMounted(loadMembership)
   color: var(--color-text-secondary);
   font-size: var(--text-caption);
 }
+.balance-row article > span { font-weight: 600; font-size: 14px; }
+.membership-main .block .card .btn { min-width: 80px; }
+.membership-main .block .card .price { color: var(--action-ink); }
 .balance-row strong {
   display: block;
   margin-top: 6px;

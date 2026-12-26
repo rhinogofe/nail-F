@@ -16,7 +16,7 @@ import {
   normalizeShopLastBookingHour,
   normalizeShopOpenHour,
 } from '../utils/bookingSlots'
-import defaultShopImage from '../assets/S__22888451.jpg'
+import defaultShopImage from '../assets/nail-satin.webp'
 import { useMobileKeyboardViewport } from '../composables/useMobileKeyboardViewport'
 import { isCreatableShopSlug, slugifyShopName, splitBrandName } from '../utils/shopSlug'
 
@@ -695,7 +695,7 @@ onUnmounted(() => {
   >
     <section class="card register-card">
       <header v-if="inAppBrowser" class="register-in-app-head">
-        <button type="button" class="register-back register-back--inline" @click="goBack">
+        <button type="button" aria-label="กลับ" class="register-back register-back--inline" @click="goBack">
           <i class="ti ti-arrow-left" aria-hidden="true"></i>
         </button>
         <div class="register-in-app-head-text">
@@ -707,7 +707,7 @@ onUnmounted(() => {
       <div v-else class="register-hero">
         <img :src="defaultShopImage" alt="" class="register-hero-img" />
         <div class="register-hero-overlay">
-          <button type="button" class="register-back" @click="goBack">
+          <button type="button" aria-label="กลับ" class="register-back" @click="goBack">
             <i class="ti ti-arrow-left" aria-hidden="true"></i>
           </button>
           <div class="register-hero-text">
@@ -1545,8 +1545,8 @@ onUnmounted(() => {
 }
 
 .register-panel .btn.primary.register-cta {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  background: var(--action-fill);
+  border-color: var(--action-fill);
   color: #fff;
 }
 
@@ -1897,5 +1897,30 @@ onUnmounted(() => {
   .register-page {
     padding-top: var(--space-6);
   }
+}
+
+.register-card { max-width: 560px; margin-block: auto; box-shadow: var(--shadow-lg); }
+.register-body { min-width: 0; overflow-wrap: anywhere; }
+.register-hero { min-height: 190px; max-height: 220px; flex: none; width: 100%; }
+.register-hero-img { position: absolute; object-position: 67% center; }
+.register-hero-overlay { background: linear-gradient(0deg,#33081ed9,transparent); }
+.register-hero-text h1, .register-in-app-head-text h1 { font-family: var(--font-body); line-height: 1.45; }
+.register-back { width: 44px; height: 44px; }
+.register-back--inline { position: static; }
+@media (max-height: 600px) {
+  .register-cta { position: static; }
+  .register-page .register-card { max-height: none; overflow: visible; }
+  .register-body { overflow: visible; }
+}
+@media (min-width: 850px) {
+  .register-page:not(.register-page--in-app,.register-page--keyboard) .register-card {
+    max-width: 1060px;
+    display: grid;
+    grid-template-columns: 36% minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .register-hero { aspect-ratio: auto; max-height: none; min-height: 0; }
+  .register-hero-overlay { padding: 32px; }
+  .register-body { padding: clamp(24px, 3vw, 42px); }
 }
 </style>

@@ -82,7 +82,7 @@ const showBookingDateStrip = computed(() => !hasStaff.value || !!selectedStaffId
 const bookingDayStripStatusActive = computed(() => shopFeatures.bookingDayStripStatusEnabled)
 
 const dateNavHintText = computed(() => {
-  const short = ui.get('ui_date_nav_hint', 'ลากเลื่อนหรือกด … เพื่อดูวันถัดไป')
+  const short = ui.get('ui_date_nav_hint', 'เลื่อนแถบวันที่หรือกดลูกศรเพื่อดูวันถัดไป')
   if (!bookingDayStripStatusActive.value) return short
   return `${short} · วันที่สีแดงคิวเต็ม สีเขียวยังมีช่วงที่จองได้`
 })
@@ -1336,20 +1336,20 @@ onUnmounted(() => {
         <div class="hdr-brand-wrap">
           <BrandMark show-sparkle show-logo />
         </div>
+        <div class="hdr-bar">
+          <button v-if="canRedeemCoupon" class="chip chip-rose" @click="redeemCoupon">
+            <i class="ti ti-gift" aria-hidden="true"></i>
+            <span>แลกคูปอง</span>
+          </button>
+          <button class="chip chip-star" @click="showMyCoupons" :aria-label="pointsLabel">
+            <i class="ti ti-star" aria-hidden="true"></i>
+            <span>{{ pointsLabel }}</span>
+          </button>
+        </div>
         <AccountMenuDrawer />
       </div>
-
-      <div class="hdr-bar">
-        <button v-if="canRedeemCoupon" class="chip chip-rose" @click="redeemCoupon">
-          <i class="ti ti-gift" aria-hidden="true"></i>
-          <span>แลกคูปอง</span>
-        </button>
-        <button class="chip chip-star" @click="showMyCoupons" :aria-label="pointsLabel">
-          <i class="ti ti-star" aria-hidden="true"></i>
-          <span>{{ pointsLabel }}</span>
-        </button>
-      </div>
       <template v-if="showBookingDateStrip">
+        <h1 class="booking-title">จองคิว</h1>
         <p v-if="canGoNext || stripDays.length > 0" class="date-nav-hint">
           {{ dateNavHintText }}
         </p>
@@ -1497,7 +1497,6 @@ onUnmounted(() => {
 
       <template v-else>
         <div v-for="slot in visibleSlots" :key="slotKey(slot)" class="slot-row">
-          <span class="slot-time">{{ displaySlotLabel(slot) }}</span>
 
           <!-- ── Booked by me ── -->
           <div v-if="bookingForSlot(slot) && bookingForSlot(slot).is_mine" class="slot-card mine">
@@ -1564,7 +1563,7 @@ onUnmounted(() => {
           >
             <div class="slot-left">
               <span class="slot-range">{{ displaySlotLabel(slot) }}</span>
-              <span class="slot-status">ว่าง</span>
+              <span class="slot-status available">ว่าง</span>
             </div>
             <button class="book-btn" :disabled="busy" @click.stop="openBookSheet(slot)">
               จอง
@@ -1905,9 +1904,11 @@ onUnmounted(() => {
 
 .hdr-bar {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-3);
 }
 
 /* Chips */
@@ -1937,7 +1938,7 @@ onUnmounted(() => {
 .chip:active { transform: scale(0.98); }
 .chip-star {
   margin-left: auto;
-  background: var(--color-secondary);
+  background: var(--color-accent-light);
   color: var(--color-text-primary);
   border-color: var(--color-border);
   max-width: 100%;
@@ -1946,7 +1947,7 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.chip-rose { background: var(--color-primary); color: var(--color-on-primary); flex-shrink: 0; }
+.chip-rose { background: var(--action-fill); color: var(--color-on-primary); flex-shrink: 0; }
 .chip-slate { background: var(--color-surface); color: var(--color-text-secondary); border-color: var(--color-border); }
 
 /* Date nav */
@@ -2032,9 +2033,8 @@ onUnmounted(() => {
 }
 .day-pill.today:not(.active):not(.has-tint) { border-color: var(--color-primary); background: var(--color-primary-light); }
 .day-pill.active:not(.has-tint) {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  transform: scale(1.02);
+  background: var(--action-fill);
+  border-color: var(--action-fill);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 28%, transparent);
 }
 .day-name { font-size: 10px; color: var(--color-text-muted); font-weight: 500; }
@@ -2152,15 +2152,6 @@ onUnmounted(() => {
 .slot-row {
   display: flex; align-items: center; gap: 10px; margin-bottom: 8px;
 }
-.slot-time {
-  font-size: var(--text-caption);
-  font-weight: 600;
-  color: var(--color-text-muted);
-  width: 44px;
-  flex-shrink: 0;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
 .slot-card {
   flex: 1; border-radius: var(--radius-card); border: 1px solid var(--color-border);
   background: var(--color-surface-elevated); padding: 12px 14px;
@@ -2218,7 +2209,7 @@ onUnmounted(() => {
 
 .book-btn {
   padding: 8px 16px; border-radius: var(--radius-md); border: none;
-  background: var(--color-primary); color: var(--color-on-primary); font-size: var(--text-caption); font-weight: 600;
+  background: var(--action-fill); color: var(--color-on-primary); font-size: 15px; font-weight: 600;
   cursor: pointer; flex-shrink: 0; font-family: inherit; transition: background var(--transition), transform var(--transition);
   min-height: var(--touch-min);
 }
@@ -2260,7 +2251,7 @@ onUnmounted(() => {
 }
 .btn-confirm-danger:hover:not(:disabled) { opacity: .9; }
 .sheet {
-  background: var(--color-surface-elevated); width: 100%; max-width: 430px; margin: 0 auto;
+  background: var(--color-surface-elevated); width: 100%; max-width: 540px; margin: 0 auto;
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   padding: var(--space-5) var(--space-5) calc(var(--space-5) + env(safe-area-inset-bottom, 0px));
   box-shadow: var(--shadow-sheet);
@@ -2723,7 +2714,7 @@ onUnmounted(() => {
 .sheet-staff-selected {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 14px; border-radius: 999px;
-  background: #fce4f3; color: var(--color-primary, #e91e8c);
+  background: var(--color-primary-light); color: var(--color-primary-dark);
   font-size: 13px; font-weight: 600; margin: 4px 0 8px;
 }
 .btn-cancel {
@@ -2735,7 +2726,7 @@ onUnmounted(() => {
 }
 .btn-confirm {
   flex: 1; padding: 14px; border-radius: 12px;
-  border: none; background: var(--color-primary); color: var(--color-on-primary);
+  border: none; background: var(--action-fill); color: var(--color-on-primary);
   font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit;
   display: flex; align-items: center; justify-content: center; gap: 6px;
   transition: opacity var(--transition);
@@ -2753,10 +2744,54 @@ onUnmounted(() => {
 .fade-enter-from .sheet { transform: translateY(100%); }
 .fade-leave-to .sheet { transform: translateY(100%); }
 
-@media (min-width: 900px) {
+.booking-title { font-size: clamp(21px, 2vw, 27px); margin: 0; }
+.hdr-top { flex-wrap: wrap; gap: 8px; }
+.hdr-brand-wrap { min-width: min(120px, 42%); }
+.date-nav-hint { text-align: left; margin: 2px 0 12px; font-size: 13px; }
+.date-nav { gap: 12px; }
+.month-label { font-size: 16px; }
+.day-strip { padding: 4px 3px 16px; gap: 8px; }
+.day-pill { flex-basis: clamp(46px, 6vw, 68px); }
+.day-name { font-size: 12px; }
+.day-num { font-size: 18px; }
+.date-heading { gap: 10px; flex-wrap: wrap; padding: 20px 0 12px; }
+.section-label { font-size: 16px; overflow-wrap: anywhere; }
+.slot-card {
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-radius: 16px;
+}
+.slot-right { flex-wrap: wrap; max-width: 100%; }
+.slot-left { min-width: 0; overflow-wrap: anywhere; }
+@media (max-height: 680px) {
+  .booking-page .app-header { position: static; }
+}
+.slot-range { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.slot-status { font-size: 13px; }
+.available { display: flex; align-items: center; gap: 6px; color: #2c704d; }
+.available::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: #459560; }
+.book-btn { min-width: 80px; }
+@media (max-width: 480px) {
+  .hdr-bar:has(.chip-rose) { order: 1; flex-basis: 100%; }
+  .day-strip { padding-bottom: 10px; }
+  .day-pill { padding-block: 5px; }
+  .hdr-top { margin-bottom: 8px; }
+  .date-nav-hint { font-size: 12px; }
+}
+@media (min-width: 600px) {
+  .hdr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .hdr-top, .day-strip, .strip-hint { grid-column: 1 / -1; }
+  .hdr-top { padding-bottom: 12px; border-bottom: 1px solid var(--color-border); }
+  .date-nav { grid-area: 2 / 2 / 4 / 3; margin-left: 12px; }
+  .date-nav-hint { grid-column: 1; }
+}
+
+@media (min-width: 700px) {
   .body {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2) var(--space-4);
     align-items: start;
     padding-bottom: var(--space-5);

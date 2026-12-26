@@ -29,6 +29,17 @@ const showMembershipNav = computed(() => shopFeatures.membershipEnabled)
 const showPrizeNav = computed(() => shopFeatures.prizeDrawEnabled)
 const locationNavLabel = computed(() => ui.shopLocationNavLabel)
 
+const items = computed(() => [
+  { key: 'bookings', icon: 'calendar', label: 'จอง' },
+  { key: 'reviews', icon: 'star', label: 'รีวิว', hidden: !showReviewsNav.value },
+  { key: 'location', icon: 'map-pin', label: locationNavLabel.value, hidden: !showLocationNav.value },
+  { key: 'chat', icon: 'message-circle', label: 'แชท', hidden: !showChatNav.value },
+  { key: 'membership', icon: 'id', label: 'เมมเบอร์', hidden: !showMembershipNav.value },
+  { key: 'prizes', icon: 'gift', label: 'สุ่มรางวัล', hidden: !showPrizeNav.value },
+  { key: 'profile', icon: 'user', label: 'บัญชี' },
+  { key: 'admin', icon: 'shield', label: 'แอดมิน', hidden: !showAdminNav.value },
+].filter(item => !item.hidden))
+
 function go(path) {
   const target = `/${shopSlug.value}${path}`
   if (route.path === target) return
@@ -38,92 +49,21 @@ function go(path) {
 
 <template>
   <nav class="bottom-nav" aria-label="เมนูหลัก">
+    <RouterLink to="/" class="nav-brand" aria-label="กลับไปค้นหาร้าน">
+      <i class="ti ti-building-store" aria-hidden="true"></i> ค้นหาร้าน <i class="ti ti-chevron-right" aria-hidden="true"></i>
+    </RouterLink>
     <button
+      v-for="item in items"
+      :key="item.key"
       type="button"
       class="nav-item"
-      :class="{ active: active === 'bookings' }"
-      :aria-current="active === 'bookings' ? 'page' : undefined"
-      @click="go('/bookings')"
+      :class="{ active: active === item.key }"
+      :aria-current="active === item.key ? 'page' : undefined"
+      @click="go('/' + item.key)"
     >
-      <i class="ti ti-calendar" aria-hidden="true"></i>
-      <span>จอง</span>
-    </button>
-    <button
-      v-if="showReviewsNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'reviews' }"
-      :aria-current="active === 'reviews' ? 'page' : undefined"
-      @click="go('/reviews')"
-    >
-      <i class="ti ti-star" aria-hidden="true"></i>
-      <span>รีวิว</span>
-    </button>
-    <button
-      v-if="showLocationNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'location' }"
-      :aria-current="active === 'location' ? 'page' : undefined"
-      @click="go('/location')"
-    >
-      <i class="ti ti-map-pin" aria-hidden="true"></i>
-      <span>{{ locationNavLabel }}</span>
-    </button>
-    <button
-      v-if="showChatNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'chat' }"
-      :aria-current="active === 'chat' ? 'page' : undefined"
-      @click="go('/chat')"
-    >
-      <i class="ti ti-message-circle" aria-hidden="true"></i>
-      <span>แชท</span>
-      <span v-if="unreadCount > 0" class="nav-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
-    </button>
-    <button
-      v-if="showMembershipNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'membership' }"
-      :aria-current="active === 'membership' ? 'page' : undefined"
-      @click="go('/membership')"
-    >
-      <i class="ti ti-id" aria-hidden="true"></i>
-      <span>เมมเบอร์</span>
-    </button>
-    <button
-      v-if="showPrizeNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'prizes' }"
-      :aria-current="active === 'prizes' ? 'page' : undefined"
-      @click="go('/prizes')"
-    >
-      <i class="ti ti-gift" aria-hidden="true"></i>
-      <span>สุ่มรางวัล</span>
-    </button>
-    <button
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'profile' }"
-      :aria-current="active === 'profile' ? 'page' : undefined"
-      @click="go('/profile')"
-    >
-      <i class="ti ti-user" aria-hidden="true"></i>
-      <span>บัญชี</span>
-    </button>
-    <button
-      v-if="showAdminNav"
-      type="button"
-      class="nav-item"
-      :class="{ active: active === 'admin' }"
-      :aria-current="active === 'admin' ? 'page' : undefined"
-      @click="go('/admin')"
-    >
-      <i class="ti ti-shield" aria-hidden="true"></i>
-      <span>แอดมิน</span>
+      <i class="ti" :class="'ti-' + item.icon" aria-hidden="true"></i>
+      <span class="nav-label">{{ item.label }}</span>
+      <span v-if="item.key === 'chat' && unreadCount > 0" class="nav-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
     </button>
   </nav>
 </template>
@@ -137,7 +77,7 @@ function go(path) {
   width: 100%;
   max-width: var(--page-max-width);
   min-height: var(--bottom-nav-total);
-  padding-bottom: var(--bottom-nav-safe);
+  padding: 0 env(safe-area-inset-right) var(--bottom-nav-safe) env(safe-area-inset-left);
   background: color-mix(in srgb, var(--color-surface-elevated) 92%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -149,6 +89,7 @@ function go(path) {
 
 .nav-item {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -156,7 +97,7 @@ function go(path) {
   gap: 2px;
   font-size: var(--text-label);
   font-weight: 500;
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   background: none;
   border: none;
   cursor: pointer;
@@ -168,11 +109,11 @@ function go(path) {
 }
 
 .nav-item i {
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
 }
 
-.nav-item span {
+.nav-label {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -180,12 +121,11 @@ function go(path) {
 }
 
 .nav-item.active {
-  color: var(--color-primary);
+  color: var(--action-ink);
   font-weight: 600;
   background: color-mix(in srgb, var(--color-primary-light) 65%, transparent);
-  border-radius: var(--radius-md);
-  margin: var(--space-1);
-  padding-bottom: var(--space-1);
+  border-radius: 0;
+  box-shadow: inset 0 3px var(--action-fill);
 }
 
 .nav-item.active i {
@@ -214,9 +154,10 @@ function go(path) {
   color: var(--color-on-primary);
   font-size: 10px;
   font-weight: 700;
-  line-height: 16px;
-  text-align: center;
-  border: 2px solid var(--color-surface-elevated);
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 0 2px var(--color-surface-elevated);
 }
 
 @media (hover: hover) {
@@ -225,7 +166,48 @@ function go(path) {
   }
 }
 
+.nav-brand { display: none; }
+
+@media (max-width: 899px) {
+  .nav-item { padding: 4px 0; }
+  .nav-label {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  .nav-badge {
+    top: 4px;
+    left: auto;
+    right: max(1px, calc(50% - 25px));
+    padding-inline: 3px;
+  }
+}
+
+@media (max-width: 419px) {
+  .bottom-nav:has(.nav-item:nth-last-child(n+7)) .nav-item {
+    font-size: clamp(11px, 3vw, 12px);
+    font-weight: 500;
+  }
+}
+
 @media (min-width: 900px) {
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-decoration: none;
+    color: var(--action-ink);
+    font-size: 17px;
+    font-weight: 600;
+    padding: 12px 12px 24px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .nav-brand i { font-size: 22px; }
+  .nav-brand .ti-chevron-right { margin-left: auto; font-size: 16px; }
   .bottom-nav {
     top: 0;
     bottom: 0;
@@ -256,13 +238,15 @@ function go(path) {
     justify-content: flex-start;
     gap: var(--space-3);
     width: 100%;
-    min-height: var(--touch-min);
+    min-height: 50px;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
-    font-size: var(--text-caption);
+    font-size: 15px;
   }
 
   .nav-item.active {
+    border-radius: var(--radius-md);
+    box-shadow: none;
     margin: 0;
     padding: var(--space-2) var(--space-3);
   }

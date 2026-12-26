@@ -82,7 +82,9 @@ function enterShop(slug) {
 
 .shop-picker-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 640px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
   padding: var(--space-6) var(--space-5);
 }
 

@@ -169,7 +169,7 @@ onUnmounted(() => {
   <div v-else class="booking-site" ref="rootEl">
     <header class="hero" :class="{ 'no-overlay': c.theme?.heroOverlay === false }" id="top">
       <a class="logo" href="#top">{{ c.site.logoText }}<small v-if="c.site.logoSub">{{ c.site.logoSub }}</small></a>
-      <button type="button" class="menu-toggle" :aria-expanded="menuOpen" aria-controls="booking-site-menu" @click="menuOpen = !menuOpen">{{ menuOpen ? '×' : '☰' }}</button>
+      <button type="button" class="menu-toggle" :aria-label="menuOpen ? 'ปิดเมนู' : 'เปิดเมนู'" :aria-expanded="menuOpen" aria-controls="booking-site-menu" @click="menuOpen = !menuOpen">{{ menuOpen ? '×' : '☰' }}</button>
       <nav id="booking-site-menu" class="menu" :class="{ open: menuOpen }" aria-label="เมนูหลัก">
         <a
           v-for="(n, i) in menuItems"
@@ -182,7 +182,7 @@ onUnmounted(() => {
         >{{ n.label }}</a>
       </nav>
 
-      <div v-for="(s, i) in c.hero" :key="i" class="slide" :class="['g' + (i % 4), { on: i === cur }]" :style="heroSlideStyle(i, s)"></div>
+      <div v-for="(s, i) in c.hero" :key="i" class="slide" :class="['g' + (i % 4), { on: i === cur, 'default-slide': showImg(s) && !s.image }]" :style="heroSlideStyle(i, s)"></div>
 
       <div class="copy" :style="slideCopyStyle">
         <h1>{{ h.title }}</h1>

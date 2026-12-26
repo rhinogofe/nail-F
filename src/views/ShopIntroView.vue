@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import SalonCover from '../components/SalonCover.vue'
 import api from '../api/axios'
 import { useAuthStore } from '../stores/auth'
 import { useShopStore } from '../stores/shop'
@@ -50,39 +51,53 @@ onMounted(async () => {
 
 <template>
   <main class="intro">
-    <p v-if="loading" class="muted">กำลังเปิดร้าน...</p>
-    <p v-else-if="errorMessage" class="note">{{ errorMessage }}</p>
-    <article v-else-if="shop" class="card">
-      <div class="photo">
-        <img v-if="coverUrl()" :src="coverUrl()" :alt="shop.name" />
+    <p v-if="loading" class="muted" role="status">กำลังเปิดร้าน...</p>
+    <article v-else class="card">
+      <div class="photo"><SalonCover :src="coverUrl()" :alt="shop?.name" /></div>
+      <div class="info">
+        <RouterLink class="back" to="/"><i class="ti ti-arrow-left" aria-hidden="true"></i>กลับไปค้นหาร้าน</RouterLink>
+        <p v-if="errorMessage" class="alert-banner error" role="alert">{{ errorMessage }}</p>
+        <template v-else-if="shop">
+          <h1>{{ shop.name }}</h1>
+          <p class="place"><i class="ti ti-map-pin" aria-hidden="true"></i>{{ shop.province || 'ยังไม่ระบุจังหวัด' }}</p>
+          <p v-if="shop.address" class="muted">{{ shop.address }}</p>
+          <a v-if="shop.map_url" class="map" :href="shop.map_url" target="_blank" rel="noopener">เปิดแผนที่ <i class="ti ti-external-link" aria-hidden="true"></i></a>
+          <button type="button" class="btn primary" @click="book"><i class="ti ti-calendar-plus" aria-hidden="true"></i> จองคิว</button>
+        </template>
       </div>
-      <h1>{{ shop.name }}</h1>
-      <p class="muted">{{ shop.province || 'ไม่ระบุ' }}</p>
-      <p v-if="shop.address" class="muted">{{ shop.address }}</p>
-      <a v-if="shop.map_url" class="map" :href="shop.map_url" target="_blank" rel="noopener">เปิดแผนที่</a>
-      <button type="button" class="book" @click="book">จองคิว</button>
-      <button type="button" class="back" @click="router.push('/')">กลับไปค้นหาร้าน</button>
     </article>
   </main>
 </template>
 
 <style scoped>
-.intro { min-height: 100%; padding: 24px 16px 40px; background: #fff; }
-.card { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-.photo { border-radius: 18px; overflow: hidden; background: #f6eee9; aspect-ratio: 16 / 9; }
-.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-h1 { margin: 0; }
-.muted { margin: 0; color: var(--color-text-muted); }
-.map { color: inherit; }
-.book, .back {
-  border: none;
-  border-radius: 999px;
-  min-height: 44px;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
+.intro {
+  min-height: 100%;
+  padding: max(24px,env(safe-area-inset-top)) var(--page-padding-x) max(32px,env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  background: var(--welcome-bg);
 }
-.book { background: #1d2433; color: #fff; }
-.back { background: #fff; border: 1px solid var(--color-border); }
-.note { padding: 12px; border-radius: 12px; background: #fdecec; }
+.card {
+  display: grid;
+  width: min(100%, 540px);
+  padding: 0;
+  border-radius: var(--radius-login);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+}
+.photo { position: relative; aspect-ratio: 1.8; }
+.photo img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.info { padding: clamp(20px,4vw,56px); overflow-wrap: anywhere; min-width: 0; }
+h1 { margin: 16px 0; font-size: clamp(26px,3vw,40px); line-height: 1.3; }
+.place, a { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--color-text-secondary); }
+.place i, .map { color: var(--action-ink); }
+a { min-height: 44px; width: fit-content; text-decoration: none; font-weight: 600; }
+a:hover { text-decoration: underline; }
+.muted { margin: 6px 0; }
+.btn { width: 100%; margin-top: 28px; }
+@media (min-width: 800px) {
+  .card { width: min(100%, 960px); grid-template-columns: 1fr 1fr; }
+  .photo { aspect-ratio: auto; min-height: 410px; }
+  .info { align-self: center; }
+}
 </style>

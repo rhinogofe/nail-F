@@ -240,7 +240,7 @@ function openLineChat() {
 }
 
 .content {
-  padding: 0 var(--page-padding-x) var(--space-4);
+  padding: var(--page-padding-x);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -314,6 +314,7 @@ function openLineChat() {
 }
 
 .address-text {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: var(--text-body);
   line-height: 1.55;
@@ -349,23 +350,31 @@ function openLineChat() {
 .btn-open-maps {
   border: 1px solid color-mix(in srgb, var(--color-primary) 35%, var(--color-border));
   background: color-mix(in srgb, var(--color-primary-light) 45%, white);
-  color: var(--color-primary);
+  color: var(--action-ink);
 }
 
 .btn-open-maps:active {
   transform: scale(0.99);
 }
 
-@media (min-width: 900px) {
+@media (min-width: 700px) {
+  .location-page .content:has(.map-panel) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);
+    align-items: start;
+    grid-template-rows: auto auto 1fr;
+  }
+  .map-panel { grid-row: 1 / 4; min-width: 0; }
   .map-embed-wrap,
   .map-empty-state {
-    aspect-ratio: 32 / 9;
-    min-height: 190px;
+    width: 100%;
+    aspect-ratio: 1.3;
+    min-height: 340px;
   }
 
   .btn-contact-line,
   .btn-open-maps {
-    width: auto;
+    width: 100%;
     align-self: start;
     min-width: 220px;
   }

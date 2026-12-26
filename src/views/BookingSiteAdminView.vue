@@ -308,7 +308,10 @@ onMounted(async () => {
   <div class="booking-site adm" ref="adminEl" v-else>
     <aside>
       <b>เว็บไซต์ · {{ shopSlug }}</b>
-      <button v-for="(s, k) in S" :key="k" type="button" :class="{ on: tab === k }" @click="tab = k">{{ s.label }}</button>
+      <select v-model="tab" class="section-select" aria-label="เลือกส่วนที่ต้องการแก้ไข">
+        <option v-for="(s, k) in S" :key="k" :value="k">{{ s.label }}</option>
+      </select>
+      <button v-for="(s, k) in S" :key="k" type="button" :class="{ on: tab === k }" :aria-pressed="tab === k" @click="tab = k">{{ s.label }}</button>
       <a :href="publicSitePath" target="_blank" rel="noopener">ดูหน้าเว็บ</a>
       <a :href="shopAdminPath">กลับแอดมินร้าน</a>
     </aside>

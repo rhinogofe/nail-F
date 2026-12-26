@@ -963,7 +963,7 @@ watch(
 .chat-page {
   position: relative;
   height: 100dvh;
-  max-width: 430px;
+  max-width: 100%;
   width: 100%;
   margin: 0 auto;
   display: flex;
@@ -975,7 +975,7 @@ watch(
 }
 
 .chat-page--admin {
-  max-width: 900px;
+  max-width: 100%;
 }
 
 @media (min-width: 900px) {
@@ -1003,7 +1003,7 @@ watch(
 
 .chat-sidebar-backdrop {
   position: fixed;
-  inset: 0;
+  inset: 0 0 var(--bottom-nav-total);
   z-index: 35;
   border: none;
   padding: 0;
@@ -1743,5 +1743,24 @@ watch(
 
 .chat-related-link:hover {
   filter: brightness(1.05);
+}
+
+.chat-page .chat-messages {
+  padding-inline: max(var(--page-padding-x), calc((100% - 860px) / 2));
+  background: linear-gradient(175deg, var(--color-background), var(--color-surface-muted));
+}
+.chat-page .chat-compose {
+  padding-inline: max(var(--page-padding-x), calc((100% - 860px) / 2));
+  gap: 8px;
+}
+.chat-page .chat-bubble-row.mine .chat-bubble, .chat-page .chat-send { background: var(--action-fill); }
+.chat-page .chat-bubble { max-width: min(82%, 580px); overflow-wrap: anywhere; }
+.chat-page .chat-search, .chat-page .chat-input { min-width: 0; }
+.chat-thread-head, .chat-header { background: var(--color-surface-elevated); }
+@media (min-width: 641px) {
+  .chat-sidebar--open { width: clamp(218px, 26vw, 320px); }
+}
+@media (max-width: 380px) {
+  .chat-page .chat-compose { padding-inline: 8px; gap: 4px; }
 }
 </style>

@@ -1,22 +1,25 @@
-:root {
+:root, .shop-theme-preview {
   /* Colors — Modern Premium Nail Studio */
-  --color-primary: #C4847A;
-  --color-primary-hover: #B0766C;
-  --color-primary-dark: #A66B62;
-  --color-primary-light: #F5E8E6;
+  --color-primary: #962e50;
+  --action-ink: color-mix(in srgb, var(--color-primary-dark) 72%, #291221);
+  --action-fill: color-mix(in srgb, var(--color-primary) 68%, #310d20);
+  --welcome-bg: linear-gradient(130deg, var(--color-primary-light), var(--color-surface) 58%, var(--color-background));
+  --color-primary-hover: color-mix(in srgb, var(--action-fill) 83%, #160714);
+  --color-primary-dark: #772441;
+  --color-primary-light: #fbe9ef;
   --color-accent: #D4AF7A;
   --color-accent-light: #F5EDD8;
   --color-secondary: #E8D5C4;
-  --color-background: #FAF6F3;
-  --color-surface: #FFFBF9;
+  --color-background: #faf7f7;
+  --color-surface: #fffdfc;
   --color-surface-elevated: #FFFFFF;
-  --color-surface-muted: #F7F2EF;
+  --color-surface-muted: #f7f1f2;
   --color-bg: var(--color-background);
-  --color-border: #EDE4DF;
-  --color-border-strong: #DDD2CB;
-  --color-text-primary: #2D2424;
-  --color-text-secondary: #6B5F5B;
-  --color-text-muted: #9A8E89;
+  --color-border: #ebdfe2;
+  --color-border-strong: #dac8ce;
+  --color-text-primary: #2f2028;
+  --color-text-secondary: #62555c;
+  --color-text-muted: #796970;
   --color-success: #5B8C6A;
   --color-warning: #C49A3C;
   --color-error: #C45C5C;
@@ -31,24 +34,47 @@
   /* Slot variants */
   --slot-free-bg: #F0FAF2;
   --slot-free-border: #B8DFC4;
-  --slot-mine-bg: #F5EDE8;
-  --slot-mine-border: #C4847A;
+  --slot-mine-bg: var(--color-primary-light);
+  --slot-mine-border: var(--color-primary);
   --slot-busy-bg: #F5F3F1;
   --slot-unavailable-bg: var(--color-surface-muted);
 
   /* Typography */
   --font-display: 'Cormorant Garamond', Georgia, serif;
-  --font-body: 'Noto Sans Thai', sans-serif;
+  --font-body: 'Noto Sans Thai', 'Leelawadee UI', Tahoma, sans-serif;
+}
+
+[data-shop-theme] {
+  --font-body: var(--theme-body), 'Noto Sans Thai', 'Leelawadee UI', Tahoma, sans-serif;
+  --font-display: var(--theme-display), var(--font-body);
+  --action-ink: var(--color-primary-dark);
+  --action-fill: var(--color-primary);
+  --color-primary-hover: var(--color-primary-dark);
+  --color-background: color-mix(in srgb, var(--color-primary-light) 40%, white);
+  --color-surface: color-mix(in srgb, var(--color-primary-light) 14%, white);
+  --color-surface-muted: color-mix(in srgb, var(--color-primary-light) 65%, white);
+  --color-accent: var(--color-primary);
+  --color-accent-light: var(--color-primary-light);
+  --color-secondary: color-mix(in srgb, var(--color-primary) 15%, var(--color-primary-light));
+  --color-border: color-mix(in srgb, var(--color-primary) 18%, white);
+  --color-border-strong: color-mix(in srgb, var(--color-primary) 35%, white);
+  --color-text-primary: color-mix(in srgb, var(--color-primary-dark) 48%, #16171b);
+  --color-text-secondary: color-mix(in srgb, var(--color-primary-dark) 38%, #54545d);
+  --color-text-muted: color-mix(in srgb, var(--color-primary-dark) 28%, #696971);
+  --slot-busy-bg: var(--color-surface-muted);
+}
+
+:root {
   --text-h1: 22px;
   --text-h2: 18px;
   --text-h3: 16px;
   --text-body: 15px;
-  --text-caption: 12px;
-  --text-label: 11px;
+  --text-caption: 13px;
+  --text-label: 12px;
   --text-number: 20px;
   --lh-body: 1.5;
   --lh-heading: 1.3;
-  --lh-tight: 1.25;
+  --lh-tight: 1.4;
 
   /* Spacing (4px base) */
   --space-1: 4px;
@@ -60,10 +86,10 @@
   --space-8: 32px;
 
   /* Layout */
-  --page-max-width: 430px;
-  --page-wide-max: 1120px;
-  --sidebar-width: 240px;
-  --page-padding-x: 16px;
+  --page-max-width: 100%;
+  --page-wide-max: 1160px;
+  --sidebar-width: clamp(196px, 18vw, 252px);
+  --page-padding-x: max(clamp(14px, 4vw, 28px), env(safe-area-inset-left), env(safe-area-inset-right));
   --radius-sm: 10px;
   --radius-md: 12px;
   --radius-lg: 20px;
@@ -74,7 +100,7 @@
   --btn-primary-height: 48px;
   --btn-secondary-height: 44px;
   --touch-min: 44px;
-  --bottom-nav-height: 56px;
+  --bottom-nav-height: 66px;
   --bottom-nav-safe: env(safe-area-inset-bottom, 0px);
   --bottom-nav-total: calc(var(--bottom-nav-height) + var(--bottom-nav-safe));
   --page-nav-padding-bottom: calc(var(--bottom-nav-total) + var(--space-3));
@@ -92,9 +118,9 @@
   /* Elevation & Motion */
   --shadow-sm: 0 1px 2px rgba(45, 36, 36, 0.04);
   --shadow-md: 0 4px 16px rgba(45, 36, 36, 0.08);
-  --shadow-card: 0 2px 12px rgba(45, 36, 36, 0.06);
+  --shadow-card: 0 4px 18px rgba(66, 22, 43, 0.045);
   --shadow-lg: 0 8px 32px rgba(45, 36, 36, 0.12);
-  --shadow-nav: 0 -4px 24px rgba(45, 36, 36, 0.08);
+  --shadow-nav: 0 -4px 24px rgba(66, 22, 43, 0.05);
   --shadow-sheet: 0 -8px 32px rgba(45, 36, 36, 0.12);
   --transition: 180ms ease-out;
   --transition-sheet: 280ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -355,6 +381,7 @@ textarea:focus-visible {
 
 .app-page--nav {
   padding-bottom: var(--page-nav-padding-bottom);
+  scroll-padding-bottom: var(--page-nav-padding-bottom);
 }
 
 .app-page--standalone {
@@ -448,7 +475,7 @@ textarea:focus-visible {
 
 /* ── Layout ── */
 .page {
-  max-width: var(--page-max-width);
+  max-width: 640px;
   margin: 0 auto;
   padding: var(--page-padding-x);
   display: grid;
@@ -567,7 +594,7 @@ textarea:focus-visible {
 .login-card h1,
 .login-brand-title {
   margin: 0;
-  font-family: var(--font-display);
+  font-family: var(--font-display), var(--font-body);
   font-size: 28px;
   font-weight: 600;
   line-height: var(--lh-heading);
@@ -729,7 +756,7 @@ textarea:focus-visible {
 
 .alert-banner.warning {
   background: color-mix(in srgb, var(--color-warning) 12%, transparent);
-  color: var(--color-warning);
+  color: #805512;
   border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
 }
 
@@ -970,8 +997,8 @@ textarea:focus-visible {
 }
 
 .btn.primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
+  background: var(--action-fill);
+  border-color: var(--action-fill);
   color: #fff;
 }
 
@@ -1146,7 +1173,7 @@ textarea:focus-visible {
 
 .sheet-panel {
   width: 100%;
-  max-width: var(--page-max-width);
+  max-width: 540px;
   margin: 0 auto;
   background: var(--color-surface-elevated);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
@@ -1320,7 +1347,7 @@ textarea.admin-input {
 @media (min-width: 900px) {
   :root {
     --page-nav-padding-bottom: var(--space-5);
-    --page-padding-x: clamp(20px, 2vw, 32px);
+    --page-padding-x: max(clamp(22px, 3vw, 42px), env(safe-area-inset-right));
   }
 
   .app-page--nav,
@@ -1356,4 +1383,71 @@ textarea.admin-input {
   textarea {
     font-size: max(16px, 1em) !important;
   }
+}
+
+.app-page--nav > main {
+  max-width: var(--page-wide-max);
+  margin-inline: auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.app-page--nav > .app-header {
+  padding-inline: max(var(--page-padding-x), calc((100% - var(--page-wide-max)) / 2 + var(--page-padding-x)));
+  padding-top: max(16px, env(safe-area-inset-top));
+  background: color-mix(in srgb, var(--color-surface-elevated) 96%, transparent);
+}
+
+.app-page--nav > .app-content {
+  padding-block: clamp(16px, 2vw, 28px);
+  gap: clamp(16px, 2vw, 24px);
+}
+
+.app-page--nav :is(.app-page-title, .page-title) {
+  font-size: clamp(20px, 2vw, 26px);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.app-page--nav .page-head-row { margin-block: 8px; }
+.app-page--nav :is(.membership-main, .prize-main) { padding: var(--page-padding-x); }
+.app-page--nav .prize-main { max-width: 760px; }
+.app-page--nav .balance-row article { min-width: 0; overflow-wrap: anywhere; }
+.app-page--nav .membership-main .card { flex-wrap: wrap; overflow-wrap: anywhere; }
+.app-page--nav .membership-main .card > div { min-width: 0; }
+
+.app-page.payment-page { --page-wide-max: 680px; }
+.payment-page .back-header {
+  padding-inline: max(var(--page-padding-x), calc((100% - var(--page-wide-max)) / 2 + var(--page-padding-x)));
+}
+.payment-page .payment-content {
+  width: min(100%, var(--page-wide-max));
+  margin-inline: auto;
+  padding-block: clamp(16px, 2.4vw, 32px);
+  overflow-wrap: anywhere;
+}
+.payment-page :is(.summary-row, .summary-deposit, .bank-card) { flex-wrap: wrap; gap: 8px; }
+.payment-page .summary-deposit .deposit-amount { color: var(--action-ink); font-size: clamp(21px, 3vw, 28px); }
+.payment-page .summary-val { min-width: 0; margin-left: auto; }
+.payment-page .bank-info { min-width: 0; }
+.payment-page .qr-card .qr-image { max-width: min(100%, 260px); height: auto; }
+.payment-page .payment-content .summary-card { padding: clamp(16px, 2.4vw, 24px); }
+.payment-page .bank-card .copy-action:not(.is-fail,.is-ok) { color: var(--action-ink); }
+.payment-page .bank-info .bank-account { font-size: 16px; font-weight: 600; }
+.payment-page .payment-content .bank-card { flex-wrap: wrap; }
+.payment-page .summary-card .summary-row { flex-wrap: wrap; }
+
+@media (min-width: 700px) {
+  .membership-main .block {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0, 1fr));
+    gap: 16px;
+  }
+  .membership-main .block > :is(h2,p) { grid-column: 1 / -1; margin: 0; }
+  .membership-main .block .card { margin: 0; }
+  .app-page--nav .balance-row article { padding: 24px; }
+}
+
+@media (max-height: 560px) {
+  .app-page--nav > .app-header, .admin-page .admin-tab-wrap { position: static; }
 }

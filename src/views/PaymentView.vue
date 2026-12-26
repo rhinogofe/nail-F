@@ -649,7 +649,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <button type="button" class="bank-card" :aria-label="`คัดลอกเลขบัญชี ${bankAccountNo}`" @click="copyAccountNo">
+      <button v-if="bankAccountNo" type="button" class="bank-card" :aria-label="`คัดลอกเลขบัญชี ${bankAccountNo}`" @click="copyAccountNo">
         <div class="bank-info">
           <p class="bank-name"><i class="ti ti-building-bank" aria-hidden="true"></i> {{ bankName }}</p>
           <p class="bank-detail">ชื่อบัญชี: {{ bankAccountName }}</p>
@@ -767,12 +767,12 @@ onUnmounted(() => {
         <p v-if="slipError" class="slip-error">{{ slipError }}</p>
       </section>
 
-      <div class="payment-notice alert-banner warning">
+      <div v-if="paymentNoticeText" class="payment-notice alert-banner warning">
         <i class="ti ti-alert-triangle" aria-hidden="true"></i>
         <span>{{ paymentNoticeText }}</span>
       </div>
 
-      <p class="payment-hint muted">
+      <p v-if="paymentHint" class="payment-hint muted">
         {{ paymentHint }}
       </p>
 

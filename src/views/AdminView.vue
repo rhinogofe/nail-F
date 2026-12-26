@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch, nextTick } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useShopRoute } from '../composables/useShopRoute'
 import { isShopLineChatConfigured, normalizeLineChatUrl } from '../utils/shopLineChat'
@@ -10,7 +10,10 @@ import Swal from 'sweetalert2'
 import { colorForDate, dayTintStyle, isValidHexColor, optionVisibleOnDate, optionBookableOnDate } from '../utils/nailOptionHelpers'
 import AccountMenuDrawer from '../components/AccountMenuDrawer.vue'
 import BrandMark from '../components/BrandMark.vue'
-import AdminManualPanel from '../components/AdminManualPanel.vue'
+import AdminMenuSearch from '../components/AdminMenuSearch.vue'
+import AdminSectionNav from '../components/AdminSectionNav.vue'
+import AdminThemePicker from '../components/AdminThemePicker.vue'
+import { ADMIN_TAB_ORDER_DEFAULT } from '../utils/adminTabOrder'
 import AdminRenewalPanel from '../components/AdminRenewalPanel.vue'
 import AdminShopFeaturesPanel from '../components/AdminShopFeaturesPanel.vue'
 import AdminBookingPaymentSlips from '../components/AdminBookingPaymentSlips.vue'
@@ -53,6 +56,7 @@ import {
 } from '../utils/bookingOptionsResponse'
 import { useShopRealtime } from '../composables/useShopRealtime'
 
+const AdminManualPanel = defineAsyncComponent(() => import('../components/AdminManualPanel.vue'))
 const autoSave = useAutoSaveField()
 function autoSaveState(key) {
   return autoSave.fields[key] || { status: 'idle', error: '' }
@@ -111,7 +115,6 @@ function scrollToAdminSection(sectionId, focusSelector) {
   if (settingsKey) {
     activeTab.value = 'settings'
     activeSettingsSection.value = settingsKey
-    if (!isMobile.value) settingsNavOpen.value = true
     focusAdminSectionEl(sectionId, focusSelector)
     return
   }
@@ -121,7 +124,6 @@ function scrollToAdminSection(sectionId, focusSelector) {
     activeBlocksSection.value = blocksKey
     if (blocksKey !== 'day-hours') closeDayHoursDate()
     closeBlockDay()
-    if (!isMobile.value) blocksNavOpen.value = true
     focusAdminSectionEl(sectionId, focusSelector)
     return
   }
@@ -613,6 +615,9 @@ watch(errorMessage, (val) => {
 })
 const activeTab = ref('bookings')
 const adminLandingPending = ref(true)
+const adminPage = ref(null)
+const showShopActions = ref(false)
+const setupExpanded = ref(false)
 const adminNavRef = ref(null)
 const adminNavOverflow = ref({ left: false, right: false })
 
@@ -634,6 +639,10 @@ function scrollActiveAdminTabIntoView({ smooth = true } = {}) {
     const btn = nav?.querySelector('.admin-nav-item.active')
     if (!nav || !btn) {
       updateAdminNavOverflow()
+      return
+    }
+    if (nav.scrollHeight > nav.clientHeight && nav.scrollWidth <= nav.clientWidth) {
+      btn.scrollIntoView({ block: 'nearest' })
       return
     }
     const navRect = nav.getBoundingClientRect()
@@ -1062,6 +1071,7 @@ const visibleAdminTabs = computed(() => {
     if (tab.key === 'staff' && !shopFeaturesStore.staffEnabled) return false
     if (tab.key === 'membership' && !shopFeaturesStore.membershipEnabled) return false
     if (tab.key === 'prizes' && !shopFeaturesStore.prizeDrawEnabled) return false
+    if (tab.key === 'blocks' && !visibleBlocksSections.value.length) return false
     return shopFeaturesStore.tabEnabled(tab.key)
   })
   const rank = new Map((shopFeaturesStore.adminTabOrder || []).map((key, index) => [key, index]))
@@ -1180,8 +1190,6 @@ const visibleSettingsSections = computed(() =>
 
 const activeSettingsSection = ref('deposit')
 const activeUiSection = ref(0)
-const settingsNavOpen = ref(false)
-const uiNavOpen = ref(false)
 const blocksSections = [
   { key: 'shop-hours', label: 'เวลาเปิด-ปิดปกติ', icon: 'ti-clock' },
   { key: 'day-hours', label: 'เวลาเปิด-ปิดเฉพาะวัน', icon: 'ti-calendar-time' },
@@ -1200,69 +1208,65 @@ const blocksSectionById = {
   'blocks-advance-days': 'advance',
 }
 const activeBlocksSection = ref('shop-hours')
-const blocksNavOpen = ref(false)
 const setupWizardDismissed = ref(false)
-const isMobile = ref(false)
-let adminMobileMq = null
 
 const uiFieldGroups = UI_FIELD_GROUPS
 const visibleUiFieldGroups = computed(() =>
   uiFieldGroups.filter((group) => !group.requiresLinePush || linePushEnabled.value)
 )
 
-const activeSettingsSectionMeta = computed(
-  () => visibleSettingsSections.value.find((s) => s.key === activeSettingsSection.value)
-    || visibleSettingsSections.value[0]
-    || settingsSections[0]
-)
+const menuGroups = {
+  'งานประจำวัน': ['bookings', 'calendar', 'revenue'],
+  'บริการและลูกค้า': ['services', 'staff', 'membership', 'prizes'],
+  'จัดการหน้าร้าน': ['settings', 'ui', 'blocks', 'reviews'],
+  'ระบบและบัญชี': ['renewal', 'manual', 'users', 'features'],
+}
 
-const activeUiSectionMeta = computed(
-  () => visibleUiFieldGroups.value[activeUiSection.value] || visibleUiFieldGroups.value[0] || uiFieldGroups[0]
-)
-
-const activeBlocksSectionMeta = computed(
-  () => visibleBlocksSections.value.find((s) => s.key === activeBlocksSection.value)
-    || visibleBlocksSections.value[0]
-    || blocksSections[0]
-)
-
-const blocksToolbarSubtitle = computed(() => {
-  if (selectedBlockDate.value && activeBlocksSection.value === 'calendar') {
-    return formatServiceDateLabel(selectedBlockDate.value)
-  }
-  if (selectedDayHoursDate.value && activeBlocksSection.value === 'day-hours') {
-    return formatServiceDateLabel(selectedDayHoursDate.value)
-  }
-  const meta = {
-    'shop-hours': 'เวลาเปิด-ปิดร้านปกติทุกวัน',
-    'day-hours': 'ตั้งเวลาเปิด-ปิดเฉพาะวันที่',
-    'slot-display': 'ความยาวคิวและรูปแบบแสดงหน้าจอง',
-    advance: 'กำหนดวันสุดท้ายที่ลูกค้าจองได้',
-    bulk: 'ปิดล่วงหน้าหลายวัน',
-    calendar: 'ปิดวัน / ปิดช่วงเวลา',
-  }
-  return meta[activeBlocksSection.value] || ''
+const menuTabs = computed(() => {
+  const order = shopFeaturesStore.adminTabOrder
+  const customOrder = ADMIN_TAB_ORDER_DEFAULT.some((key, index) => order[index] !== key)
+  return visibleAdminTabs.value.map(tab => ({
+    ...tab,
+    group: customOrder ? 'เมนูของร้าน' : Object.keys(menuGroups).find(label => menuGroups[label].includes(tab.key)) || 'อื่น ๆ',
+  }))
 })
 
-function updateAdminMobileLayout() {
-  isMobile.value = adminMobileMq?.matches ?? window.innerWidth <= 640
-  if (!isMobile.value) {
-    settingsNavOpen.value = true
-    uiNavOpen.value = true
-    blocksNavOpen.value = true
+const adminSections = computed(() => ({
+  settings: visibleSettingsSections.value,
+  blocks: visibleBlocksSections.value,
+  ui: visibleUiFieldGroups.value.map((group, index) => ({
+    key: index,
+    label: group.title,
+    icon: group.requiresLinePush ? 'ti-brand-line' : 'ti-adjustments',
+    fields: group.fields.filter(shouldShowUiField),
+  })),
+}))
+
+const sectionTitles = { settings: 'ตั้งค่าร้าน', ui: 'ปรับหน้าตาและข้อความ', blocks: 'เวลารับจอง' }
+const sectionTab = computed(() => menuTabs.value.find(tab => tab.key === activeTab.value && sectionTitles[tab.key]))
+
+async function navigateAdmin(target) {
+  if (!menuTabs.value.some(tab => tab.key === target.key)) return
+  await switchTab(target.key)
+  // The unsaved changes dialog can cancel the switch.
+  if (activeTab.value !== target.key) return
+  showShopActions.value = false
+  setupExpanded.value = false
+  if (target.section != null) {
+    if (target.key === 'settings') selectSettingsSection(target.section)
+    if (target.key === 'blocks') selectBlocksSection(target.section)
+    if (target.key === 'ui') selectUiSection(target.section)
   }
-}
-
-function toggleSettingsNav() {
-  settingsNavOpen.value = !settingsNavOpen.value
-}
-
-function toggleUiNav() {
-  uiNavOpen.value = !uiNavOpen.value
-}
-
-function toggleBlocksNav() {
-  blocksNavOpen.value = !blocksNavOpen.value
+  await nextTick()
+  if (target.field) {
+    const field = adminPage.value?.querySelector('[data-ui-field="' + target.field + '"]')
+    if (field) {
+      field.scrollIntoView({ block: 'center' })
+      field.querySelector('input, textarea')?.focus({ preventScroll: true })
+      return
+    }
+  }
+  adminPage.value?.scrollTo({ top: 0 })
 }
 
 function loadSetupWizardDismissed() {
@@ -1283,51 +1287,23 @@ function dismissSetupWizard() {
 }
 
 const setupWizardSteps = computed(() => [
-  {
-    key: 'hours',
-    label: 'ตั้งเวลาเปิด-ปิดปกติ',
-    done: false,
-    go: () => goToBlocksSection('shop-hours'),
-  },
-  {
-    key: 'services',
-    label: 'เพิ่มบริการ',
-    done: nailOptions.value.length > 0,
-    go: () => switchTab('services'),
-  },
-  {
-    key: 'locations',
-    label: 'เพิ่มสถานที่รายวัน (ถ้ามีหลายจุด)',
-    done: serviceLocations.value.length > 0,
-    optional: true,
-    go: () => goToSettingsSection('locations'),
-  },
-  {
-    key: 'deposit',
-    label: 'ตรวจยอดมัดจำ',
-    done: Number(depositAmount.value) > 0,
-    go: () => goToSettingsSection('deposit'),
-  },
-])
+  { key: 'blocks', section: 'shop-hours', label: 'ตั้งเวลาเปิด-ปิดปกติ' },
+  { key: 'services', label: 'เพิ่มบริการ', done: nailOptions.value.length > 0 },
+  { key: 'settings', section: 'locations', label: 'เพิ่มสถานที่รายวัน', done: serviceLocations.value.length > 0, optional: true },
+  { key: 'settings', section: 'deposit', label: 'ตรวจยอดมัดจำ', done: Number(depositAmount.value) > 0 },
+].filter(step => menuTabs.value.some(tab => tab.key === step.key)
+  && (!step.section || adminSections.value[step.key].some(item => item.key === step.section))))
 
-const setupWizardProgress = computed(() => {
-  const required = setupWizardSteps.value.filter((step) => !step.optional)
-  const done = required.filter((step) => step.done).length
-  return { done, total: required.length }
-})
-
-const showSetupWizard = computed(
-  () => nailOptionsLoaded.value && !setupWizardDismissed.value && nailOptions.value.length === 0
+const showSetupWizard = computed(() =>
+  nailOptionsLoaded.value && !setupWizardDismissed.value && nailOptions.value.length === 0 && setupWizardSteps.value.length > 0
 )
 
 function selectSettingsSection(key) {
   activeSettingsSection.value = key
-  if (isMobile.value) settingsNavOpen.value = false
 }
 
 function selectUiSection(index) {
   activeUiSection.value = index
-  if (isMobile.value) uiNavOpen.value = false
 }
 
 watch(visibleUiFieldGroups, (groups) => {
@@ -1336,29 +1312,10 @@ watch(visibleUiFieldGroups, (groups) => {
   }
 })
 
-watch(visibleSettingsSections, (sections) => {
-  if (!sections.some((s) => s.key === activeSettingsSection.value)) {
-    activeSettingsSection.value = sections[0]?.key || 'deposit'
-  }
-})
-
 function selectBlocksSection(key) {
   activeBlocksSection.value = key
   if (key !== 'day-hours') closeDayHoursDate()
   if (key === 'bulk' || key === 'shop-hours' || key === 'slot-display' || key === 'advance') closeBlockDay()
-  if (isMobile.value) blocksNavOpen.value = false
-}
-
-function goToBlocksSection(key) {
-  if (activeTab.value !== 'blocks') {
-    if (activeTab.value === 'services') closeServiceDay()
-    if (activeTab.value === 'bookings') closeBookingDay()
-    activeTab.value = 'blocks'
-    message.value = ''
-    errorMessage.value = ''
-  }
-  selectBlocksSection(key)
-  if (!isMobile.value) blocksNavOpen.value = true
 }
 
 function goToSettingsSection(key) {
@@ -1374,8 +1331,6 @@ function goToSettingsSection(key) {
     errorMessage.value = ''
   }
   activeSettingsSection.value = key
-  if (!isMobile.value) settingsNavOpen.value = true
-  if (isMobile.value) settingsNavOpen.value = false
 }
 
 // ── Shop hours ─────────────────────────────
@@ -1949,10 +1904,12 @@ async function saveUiSettingsAdmin() {
   message.value = ''
   errorMessage.value = ''
   try {
-    const payload = { ...uiForm.value }
-    if (uiFieldHasValue('ui_promptpay_id')) {
+    const edits = pendingUiEdits()
+    const onlyColors = Object.keys(edits).every(key => key.startsWith('ui_color_'))
+    const payload = onlyColors ? edits : { ...uiForm.value }
+    if (!onlyColors && uiFieldHasValue('ui_promptpay_id')) {
       payload.ui_kshop_qr_url = ''
-    } else if (uiFieldHasValue('ui_kshop_qr_url')) {
+    } else if (!onlyColors && uiFieldHasValue('ui_kshop_qr_url')) {
       payload.ui_promptpay_id = ''
     }
     const { data } = await api.patch('/api/admin/settings/ui', payload)
@@ -3070,16 +3027,7 @@ async function switchTab(tab) {
   if (tab === 'reviews') loadShowcaseClips()
   if (tab === 'users' && !usersLoaded.value) loadUsers({ reset: true })
   if (tab === 'ui') activeUiSection.value = 0
-  if (tab === 'blocks') activeBlocksSection.value = 'shop-hours'
-  if (isMobile.value) {
-    settingsNavOpen.value = false
-    uiNavOpen.value = false
-    blocksNavOpen.value = false
-  } else {
-    settingsNavOpen.value = true
-    uiNavOpen.value = true
-    blocksNavOpen.value = true
-  }
+  if (tab === 'blocks') activeBlocksSection.value = visibleBlocksSections.value[0]?.key || ''
 }
 
 const filtered = computed(() => bookings.value)
@@ -6285,15 +6233,15 @@ watch(
 
 watch(visibleSettingsSections, (sections) => {
   if (!sections.some((s) => s.key === activeSettingsSection.value)) {
-    activeSettingsSection.value = sections[0]?.key || 'deposit'
+    activeSettingsSection.value = sections[0]?.key || ''
   }
-})
+}, { immediate: true })
 
 watch(visibleBlocksSections, (sections) => {
   if (!sections.some((s) => s.key === activeBlocksSection.value)) {
-    activeBlocksSection.value = sections[0]?.key || 'shop-hours'
+    activeBlocksSection.value = sections[0]?.key || ''
   }
-})
+}, { immediate: true })
 
 onMounted(() => void shopFeaturesStore.fetchForAdmin())
 onMounted(() => void loadAdminSupportLine())
@@ -6318,9 +6266,6 @@ onMounted(loadAdvanceDays)
 onMounted(loadBookingDisplay)
 onMounted(loadShowcaseClips)
 onMounted(() => {
-  adminMobileMq = window.matchMedia('(max-width: 640px)')
-  updateAdminMobileLayout()
-  adminMobileMq.addEventListener('change', updateAdminMobileLayout)
   loadSetupWizardDismissed()
   window.addEventListener(PUSH_DEVICE_STATUS_EVENT, onPushDeviceStatusChanged)
   startBranchUsagePolling()
@@ -6330,7 +6275,6 @@ onMounted(() => {
   scrollActiveAdminTabIntoView({ smooth: false })
 })
 onUnmounted(() => {
-  adminMobileMq?.removeEventListener('change', updateAdminMobileLayout)
   window.removeEventListener(PUSH_DEVICE_STATUS_EVENT, onPushDeviceStatusChanged)
   stopBranchUsagePolling()
   window.removeEventListener('focus', onAdminWindowFocus)
@@ -6373,14 +6317,23 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 </script>
 
 <template>
-  <main class="admin-page">
+  <main ref="adminPage" class="admin-page">
     <header class="admin-top-bar">
       <div class="admin-brand-wrap">
         <BrandMark show-logo />
         <p class="muted admin-sub">แอดมิน · {{ auth.user?.name || '-' }}</p>
       </div>
-      <div class="admin-top-actions">
-        <AccountMenuDrawer ref="accountMenuRef" />
+      <button
+        class="shop-action-toggle btn"
+        type="button"
+        aria-controls="shop-actions"
+        :aria-expanded="showShopActions"
+        @click="showShopActions = !showShopActions"
+      >
+        <i class="ti ti-dots" aria-hidden="true"></i> จัดการ
+      </button>
+      <AccountMenuDrawer ref="accountMenuRef" />
+      <div id="shop-actions" class="admin-top-actions" :class="{ 'is-expanded': showShopActions }">
         <button
           v-if="shopFeaturesStore.bookingSiteEnabled"
           type="button"
@@ -6438,25 +6391,30 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
         'admin-tab-wrap--fade-right': adminNavOverflow.right,
       }"
     >
-    <nav
-      ref="adminNavRef"
-      class="admin-nav"
-      aria-label="เมนูแอดมิน"
-      @scroll.passive="updateAdminNavOverflow"
-    >
-      <button
-        v-for="tab in visibleAdminTabs"
-        :key="tab.key"
-        type="button"
-        class="tab-btn admin-nav-item"
-        :class="{ active: activeTab === tab.key }"
-        :aria-current="activeTab === tab.key ? 'page' : undefined"
-        @click="switchTab(tab.key)"
+      <div class="admin-menu-head">
+        <div class="admin-nav-title"><i class="ti ti-building-store" aria-hidden="true"></i>จัดการร้าน</div>
+        <AdminMenuSearch :tabs="menuTabs" :sections="adminSections" :active="activeTab" @navigate="navigateAdmin" />
+      </div>
+      <nav
+        ref="adminNavRef"
+        class="admin-nav"
+        aria-label="เมนูแอดมิน"
+        @scroll.passive="updateAdminNavOverflow"
       >
-        <i class="ti" :class="tab.icon" aria-hidden="true"></i>
-        <span>{{ tab.label }}</span>
-      </button>
-    </nav>
+        <template v-for="(tab, index) in menuTabs" :key="tab.key">
+          <span v-if="tab.group !== menuTabs[index - 1]?.group" class="menu-group">{{ tab.group }}</span>
+          <button
+            type="button"
+            class="tab-btn admin-nav-item"
+            :class="{ active: activeTab === tab.key }"
+            :aria-current="activeTab === tab.key ? 'page' : undefined"
+            @click="navigateAdmin(tab)"
+          >
+            <i class="ti" :class="tab.icon" aria-hidden="true"></i>
+            <span>{{ tab.label }}</span>
+          </button>
+        </template>
+      </nav>
     </div>
 
     <Teleport to="body">
@@ -6501,31 +6459,43 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
       <span class="admin-renewal-reminder-link">กดที่นี่เพื่อต่ออายุ</span>
     </button>
 
-    <div v-if="showSetupWizard" class="admin-setup-wizard card-inner">
-      <div class="admin-setup-wizard-head admin-section-head">
-        <div>
-          <h3>เริ่มตั้งร้าน</h3>
-          <p class="muted">ทำตามขั้นตอนด้านล่างเพื่อเปิดรับจองลูกค้า</p>
-        </div>
-        <button type="button" class="btn admin-setup-dismiss" @click="dismissSetupWizard">ซ่อน</button>
+    <div v-if="showSetupWizard" class="admin-setup-wizard">
+      <button
+        type="button"
+        class="setup-summary"
+        :aria-expanded="setupExpanded"
+        aria-controls="setup-checklist"
+        @click="setupExpanded = !setupExpanded"
+      >
+        <i class="ti ti-list-check" aria-hidden="true"></i>
+        <strong>เริ่มตั้งร้าน</strong>
+        <span>{{ setupExpanded ? 'ย่อขั้นตอน' : 'ดูขั้นตอน' }}</span>
+        <i class="ti" :class="setupExpanded ? 'ti-chevron-up' : 'ti-chevron-down'" aria-hidden="true"></i>
+      </button>
+      <div v-show="setupExpanded" id="setup-checklist">
+        <ol class="admin-setup-steps">
+          <li
+            v-for="step in setupWizardSteps"
+            :key="step.section || step.key"
+            class="admin-setup-step"
+            :class="{ done: step.done, optional: step.optional }"
+          >
+            <span class="admin-setup-step-label">
+              <i class="ti" :class="step.done ? 'ti-circle-check' : 'ti-circle'" aria-hidden="true"></i>
+              <span>{{ step.label }} <span v-if="step.optional" class="muted">(ไม่บังคับ)</span></span>
+            </span>
+            <button v-if="!step.done" type="button" class="btn primary admin-setup-go" @click="navigateAdmin(step)">
+              ไปตั้งค่า
+            </button>
+          </li>
+        </ol>
+        <button type="button" class="btn ghost admin-setup-dismiss" @click="dismissSetupWizard">ซ่อนคำแนะนำสำหรับร้านนี้</button>
       </div>
-      <ol class="admin-setup-steps">
-        <li
-          v-for="step in setupWizardSteps"
-          :key="step.key"
-          class="admin-setup-step"
-          :class="{ done: step.done, optional: step.optional }"
-        >
-          <span class="admin-setup-step-label">
-            <i class="ti" :class="step.done ? 'ti-circle-check' : 'ti-circle'" aria-hidden="true"></i>
-            {{ step.label }}
-            <span v-if="step.optional" class="muted">(ไม่บังคับ)</span>
-          </span>
-          <button v-if="!step.done" type="button" class="btn primary admin-setup-go" @click="step.go()">
-            ไปตั้งค่า
-          </button>
-        </li>
-      </ol>
+    </div>
+
+    <div v-if="sectionTab" class="section-heading">
+      <i class="ti" :class="sectionTab.icon" aria-hidden="true"></i>
+      <h1>{{ sectionTitles[activeTab] }}</h1>
     </div>
 
     <section v-show="activeTab === 'calendar'" class="admin-section admin-calendar-tab">
@@ -7107,7 +7077,10 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           <div v-if="activeLocationPresets.length === 0" class="state-card">
             <i class="ti ti-map-pin state-card-icon" aria-hidden="true"></i>
             <p class="state-card-title">ยังไม่มีสถานที่</p>
-            <button type="button" class="btn primary" @click="goToSettingsSection('locations')">ไปเพิ่มสถานที่</button>
+            <button
+              v-if="shopFeaturesStore.tabEnabled('settings') && shopFeaturesStore.settingsSectionEnabled('locations')"
+              type="button" class="btn primary" @click="goToSettingsSection('locations')"
+            >ไปเพิ่มสถานที่</button>
           </div>
           <div v-else class="location-preset-row">
             <button
@@ -7358,66 +7331,18 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
     <section v-show="activeTab === 'settings'" class="admin-section admin-drawer-section">
       <div class="admin-drawer-shell">
-        <Transition name="admin-drawer-backdrop">
-          <button
-            v-if="settingsNavOpen && isMobile"
-            type="button"
-            class="admin-drawer-backdrop"
-            aria-label="ปิดหัวข้อตั้งค่า"
-            @click="settingsNavOpen = false"
-          />
-        </Transition>
-
-        <aside class="admin-drawer-nav" :class="{ 'admin-drawer-nav--open': settingsNavOpen || !isMobile }">
-          <div class="admin-drawer-nav-head">
-            <h3 class="admin-drawer-nav-title">หัวข้อตั้งค่า</h3>
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-close"
-              aria-label="ปิดหัวข้อตั้งค่า"
-              @click="settingsNavOpen = false"
-            >
-              <i class="ti ti-x" aria-hidden="true"></i>
-            </button>
-          </div>
-          <nav class="admin-drawer-nav-list" aria-label="หัวข้อตั้งค่า">
-            <button
-              v-for="section in visibleSettingsSections"
-              :key="section.key"
-              type="button"
-              class="tab-btn admin-drawer-nav-item"
-              :class="{ active: activeSettingsSection === section.key }"
-              :aria-current="activeSettingsSection === section.key ? 'true' : undefined"
-              @click="selectSettingsSection(section.key)"
-            >
-              <i class="ti" :class="section.icon" aria-hidden="true"></i>
-              <span>{{ section.label }}</span>
-            </button>
-          </nav>
-        </aside>
-
+        <AdminSectionNav
+          title="หัวข้อตั้งค่า"
+          :sections="adminSections.settings"
+          :active="activeSettingsSection"
+          @select="selectSettingsSection"
+        />
         <div class="admin-drawer-main">
-          <header class="admin-drawer-toolbar">
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-menu-btn"
-              :aria-expanded="settingsNavOpen"
-              aria-label="เปิดหัวข้อตั้งค่า"
-              @click="toggleSettingsNav"
-            >
-              <i class="ti ti-menu-2" aria-hidden="true"></i>
-            </button>
-            <div class="admin-drawer-toolbar-text">
-              <strong>{{ activeSettingsSectionMeta.label }}</strong>
-              <span class="muted">ตั้งค่าร้าน</span>
-            </div>
-          </header>
-
           <div class="admin-drawer-panel">
       <div v-show="activeSettingsSection === 'deposit'" id="settings-deposit" class="admin-settings-section">
       <div class="admin-section-head">
         <h3>มัดจำ</h3>
-        <p class="muted">ค่านี้จะถูกนำไปแสดงในหน้าชำระของลูกค้าทันที</p>
+        <p class="muted">ระบบบันทึกอัตโนมัติเมื่อเปลี่ยนสวิตช์หรือออกจากช่องยอดมัดจำ</p>
       </div>
       <AdminSwitch
         v-model="depositFullPaymentEnabled"
@@ -7450,14 +7375,17 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
           />
         </label>
       </div>
-      <div class="shop-hours-preview">
-        <i class="ti ti-cash" style="font-size:16px;color:var(--color-primary)"></i>
+      <div class="deposit-preview">
+        <i class="ti ti-receipt" aria-hidden="true"></i>
+        <div>
+        <span class="preview-caption">ยอดที่แสดงในหน้าชำระเงิน</span>
         <template v-if="depositFullPaymentEnabled">
           ลูกค้าชำระ <strong>เต็มจำนวน</strong> ตามราคาบริการในคิว
         </template>
         <template v-else>
           ลูกค้าชำระมัดจำ <strong>{{ depositAmountSaved.toLocaleString('th-TH') }}</strong> บาท
         </template>
+        </div>
       </div>
       </div>
 
@@ -8447,61 +8375,13 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
     <section v-show="activeTab === 'ui'" id="settings-ui" class="admin-section admin-drawer-section">
       <div class="admin-drawer-shell">
-        <Transition name="admin-drawer-backdrop">
-          <button
-            v-if="uiNavOpen && isMobile"
-            type="button"
-            class="admin-drawer-backdrop"
-            aria-label="ปิดหัวข้อ UI"
-            @click="uiNavOpen = false"
-          />
-        </Transition>
-
-        <aside class="admin-drawer-nav" :class="{ 'admin-drawer-nav--open': uiNavOpen || !isMobile }">
-          <div class="admin-drawer-nav-head">
-            <h3 class="admin-drawer-nav-title">หัวข้อ UI</h3>
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-close"
-              aria-label="ปิดหัวข้อ UI"
-              @click="uiNavOpen = false"
-            >
-              <i class="ti ti-x" aria-hidden="true"></i>
-            </button>
-          </div>
-          <nav class="admin-drawer-nav-list" aria-label="หัวข้อ UI">
-            <button
-              v-for="(group, idx) in visibleUiFieldGroups"
-              :key="group.title"
-              type="button"
-              class="tab-btn admin-drawer-nav-item"
-              :class="{ active: activeUiSection === idx }"
-              :aria-current="activeUiSection === idx ? 'true' : undefined"
-              @click="selectUiSection(idx)"
-            >
-              <i class="ti" :class="group.requiresLinePush ? 'ti-brand-line' : 'ti-adjustments'" aria-hidden="true"></i>
-              <span>{{ group.title }}</span>
-            </button>
-          </nav>
-        </aside>
-
+        <AdminSectionNav
+          title="หัวข้อ UI"
+          :sections="adminSections.ui"
+          :active="activeUiSection"
+          @select="selectUiSection"
+        />
         <div class="admin-drawer-main">
-          <header class="admin-drawer-toolbar">
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-menu-btn"
-              :aria-expanded="uiNavOpen"
-              aria-label="เปิดหัวข้อ UI"
-              @click="toggleUiNav"
-            >
-              <i class="ti ti-menu-2" aria-hidden="true"></i>
-            </button>
-            <div class="admin-drawer-toolbar-text">
-              <strong>{{ activeUiSectionMeta.title }}</strong>
-              <span class="muted">/{{ shopSlug }} · template ใช้ {hours} {bookingId} …</span>
-            </div>
-          </header>
-
           <div class="admin-drawer-panel">
           <div
             v-for="(group, idx) in visibleUiFieldGroups"
@@ -8513,13 +8393,20 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
               <h4 class="ui-settings-group-title">{{ group.title }}</h4>
               <p v-if="group.hint" class="muted ui-settings-hint">{{ group.hint }}</p>
             </div>
-            <div class="admin-form-grid admin-option-grid">
+            <AdminThemePicker
+              v-if="group.isTheme"
+              v-model="uiForm"
+              :fields="group.fields"
+              :disabled="uiFormSaving"
+            />
+            <div v-else class="admin-form-grid admin-option-grid">
               <template
                 v-for="field in group.fields"
                 :key="field.key"
               >
                 <div
                   v-if="field.type === 'toggle' && shouldShowUiField(field)"
+                  :data-ui-field="field.key"
                   class="ui-field-label ui-field-toggle"
                 >
                   <AdminSwitch
@@ -8532,6 +8419,7 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
                 </div>
                 <label
                   v-else-if="shouldShowUiField(field)"
+                  :data-ui-field="field.key"
                   class="ui-field-label"
                 >
                 {{ field.label }}
@@ -8541,12 +8429,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
                   class="admin-input"
                   :rows="field.rows || 3"
                   :placeholder="field.placeholder || ''"
-                />
-                <input
-                  v-else-if="field.type === 'color'"
-                  v-model="uiForm[field.key]"
-                  type="color"
-                  class="admin-color-input ui-color-input"
                 />
                 <input
                   v-else
@@ -8630,61 +8512,13 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
     <section v-show="activeTab === 'blocks'" class="admin-section admin-drawer-section admin-blocks-section">
       <div class="admin-drawer-shell">
-        <Transition name="admin-drawer-backdrop">
-          <button
-            v-if="blocksNavOpen && isMobile"
-            type="button"
-            class="admin-drawer-backdrop"
-            aria-label="ปิดหัวข้อเวลา"
-            @click="blocksNavOpen = false"
-          />
-        </Transition>
-
-        <aside class="admin-drawer-nav" :class="{ 'admin-drawer-nav--open': blocksNavOpen || !isMobile }">
-          <div class="admin-drawer-nav-head">
-            <h3 class="admin-drawer-nav-title">เวลา</h3>
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-close"
-              aria-label="ปิดหัวข้อเวลา"
-              @click="blocksNavOpen = false"
-            >
-              <i class="ti ti-x" aria-hidden="true"></i>
-            </button>
-          </div>
-          <nav class="admin-drawer-nav-list" aria-label="หัวข้อเวลา">
-            <button
-              v-for="section in visibleBlocksSections"
-              :key="section.key"
-              type="button"
-              class="tab-btn admin-drawer-nav-item"
-              :class="{ active: activeBlocksSection === section.key }"
-              :aria-current="activeBlocksSection === section.key ? 'true' : undefined"
-              @click="selectBlocksSection(section.key)"
-            >
-              <i class="ti" :class="section.icon" aria-hidden="true"></i>
-              <span>{{ section.label }}</span>
-            </button>
-          </nav>
-        </aside>
-
+        <AdminSectionNav
+          title="หัวข้อเวลา"
+          :sections="adminSections.blocks"
+          :active="activeBlocksSection"
+          @select="selectBlocksSection"
+        />
         <div class="admin-drawer-main">
-          <header class="admin-drawer-toolbar">
-            <button
-              type="button"
-              class="admin-drawer-icon-btn admin-drawer-menu-btn"
-              :aria-expanded="blocksNavOpen"
-              aria-label="เปิดหัวข้อเวลา"
-              @click="toggleBlocksNav"
-            >
-              <i class="ti ti-menu-2" aria-hidden="true"></i>
-            </button>
-            <div class="admin-drawer-toolbar-text">
-              <strong>{{ activeBlocksSectionMeta.label }}</strong>
-              <span class="muted">{{ blocksToolbarSubtitle }}</span>
-            </div>
-          </header>
-
           <div class="admin-drawer-panel">
             <div v-show="activeBlocksSection === 'shop-hours'" id="blocks-shop-hours" class="admin-settings-section">
               <div class="admin-section-head">
@@ -12790,30 +12624,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
     padding: 24px 28px 32px;
   }
 
-  .admin-tab-wrap::before,
-  .admin-tab-wrap::after {
-    display: none;
-  }
-
-  .admin-nav {
-    flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 10px;
-  }
-
-  .admin-nav-item {
-    flex: 1 1 calc(25% - 10px);
-    min-width: 120px;
-    flex-direction: row;
-    justify-content: center;
-    padding: 12px 14px;
-    font-size: 13px;
-  }
-
-  .admin-nav-item i {
-    font-size: 17px;
-  }
-
   .admin-section {
     padding: 22px 24px;
   }
@@ -12851,11 +12661,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 @media (min-width: 1024px) {
   .admin-page {
     padding: 28px 32px 40px;
-  }
-
-  .admin-nav-item {
-    flex: 1 1 calc(14.28% - 10px);
-    min-width: 0;
   }
 
   .admin-form-row {
@@ -13119,295 +12924,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 
 .admin-settings-section {
   scroll-margin-top: 88px;
-}
-
-.admin-drawer-section {
-  padding: 0;
-  overflow: hidden;
-}
-
-.admin-drawer-shell {
-  display: flex;
-  min-height: 360px;
-  position: relative;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.admin-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 35;
-  border: none;
-  padding: 0;
-  background: rgba(45, 36, 36, 0.35);
-  cursor: pointer;
-}
-
-.admin-drawer-backdrop-enter-active,
-.admin-drawer-backdrop-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.admin-drawer-backdrop-enter-from,
-.admin-drawer-backdrop-leave-to {
-  opacity: 0;
-}
-
-.admin-drawer-nav {
-  flex-shrink: 0;
-  width: 260px;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--color-surface-elevated);
-  border-right: 1px solid var(--color-border);
-  z-index: 36;
-}
-
-.admin-drawer-nav-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-3) var(--space-2);
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--color-border);
-}
-
-.admin-drawer-nav-title {
-  margin: 0;
-  font-size: var(--text-h3);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-.admin-drawer-close {
-  display: none;
-}
-
-.admin-drawer-nav-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: var(--space-2);
-  overflow-y: auto;
-  flex: 1;
-  min-height: 0;
-}
-
-.admin-drawer-nav-item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: var(--text-caption);
-  font-weight: 500;
-  line-height: 1.35;
-  text-align: left;
-  cursor: pointer;
-  font-family: inherit;
-  transition: background var(--transition), color var(--transition), border-color var(--transition);
-  min-height: var(--touch-min);
-}
-
-.admin-drawer-nav-item i {
-  flex-shrink: 0;
-  font-size: 16px;
-  opacity: 0.85;
-}
-
-.admin-drawer-nav-item:hover {
-  background: var(--color-surface-muted);
-  color: var(--color-text-primary);
-}
-
-.admin-drawer-nav-item.active {
-  background: var(--color-primary-light);
-  border-color: color-mix(in srgb, var(--color-primary) 35%, transparent);
-  color: var(--color-primary-dark);
-  font-weight: 600;
-}
-
-.admin-drawer-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.admin-drawer-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface-elevated);
-  flex-shrink: 0;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-
-.admin-drawer-toolbar-text {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.admin-drawer-toolbar-text strong {
-  font-size: var(--text-body);
-  color: var(--color-text-primary);
-  line-height: var(--lh-tight);
-}
-
-.admin-drawer-toolbar-text .muted {
-  font-size: var(--text-caption);
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-drawer-icon-btn {
-  width: var(--touch-min);
-  height: var(--touch-min);
-  flex-shrink: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  font-size: 20px;
-  padding: 0;
-}
-
-.admin-drawer-icon-btn:hover {
-  background: var(--color-surface-muted);
-}
-
-.admin-drawer-panel {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-4);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-
-.admin-drawer-panel .admin-settings-section h3,
-.admin-drawer-panel .ui-settings-group-title {
-  margin-top: 0;
-}
-
-@media (min-width: 641px) {
-  .admin-drawer-nav {
-    width: 260px;
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
-    position: relative;
-    flex-shrink: 0;
-  }
-
-  .admin-drawer-menu-btn,
-  .admin-drawer-close {
-    display: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .admin-drawer-nav:not(.admin-drawer-nav--open) {
-    width: 0;
-    overflow: hidden;
-    border-right: none;
-    padding: 0;
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .admin-drawer-nav {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: min(88vw, 280px);
-    max-width: 280px;
-    transform: translateX(-105%);
-    transition: transform 0.25s ease;
-    box-shadow: 4px 0 24px rgba(45, 36, 36, 0.12);
-  }
-
-  .admin-drawer-nav--open {
-    transform: translateX(0);
-  }
-
-  .admin-drawer-close {
-    display: inline-flex;
-  }
-}
-
-/* UX.md: หัวข้อเป็นแท็บเม็ดยาเลื่อนแนวนอน ไม่ใช้เมนูซ้อน */
-.admin-drawer-shell {
-  flex-direction: column;
-}
-
-.admin-drawer-nav-head,
-.admin-drawer-toolbar,
-.admin-drawer-backdrop {
-  display: none !important;
-}
-
-.admin-drawer-nav,
-.admin-drawer-nav.admin-drawer-nav--open,
-.admin-drawer-nav:not(.admin-drawer-nav--open) {
-  position: relative !important;
-  inset: auto !important;
-  width: 100% !important;
-  max-width: none !important;
-  height: auto !important;
-  transform: none !important;
-  opacity: 1 !important;
-  pointer-events: auto !important;
-  overflow: visible !important;
-  border-right: none !important;
-  border-bottom: 1px solid var(--color-border);
-  box-shadow: none !important;
-  padding: 0 !important;
-}
-
-.admin-drawer-nav-list {
-  flex-direction: row;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  padding: var(--space-2) 0 var(--space-3);
-  gap: var(--space-2);
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.admin-drawer-nav-list::-webkit-scrollbar {
-  display: none;
-}
-
-.admin-drawer-nav-item {
-  width: auto;
-  flex: 0 0 auto;
-}
-
-.admin-drawer-panel {
-  padding: var(--space-4) 0;
 }
 
 .admin-shop-list {
@@ -14374,14 +13890,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   font-size: var(--text-caption);
 }
 
-.ui-color-input {
-  width: 56px;
-  height: 40px;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-}
-
 .ui-image-preview {
   max-width: 80px;
   max-height: 80px;
@@ -14435,28 +13943,6 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
   color: var(--color-primary);
   text-decoration: underline;
   cursor: pointer;
-}
-
-.admin-setup-wizard {
-  margin-bottom: var(--space-3);
-  border-color: color-mix(in srgb, var(--color-primary) 25%, var(--color-border));
-  background: color-mix(in srgb, var(--color-primary) 6%, var(--color-surface));
-}
-
-.admin-setup-wizard-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.admin-setup-wizard-head h3 {
-  margin: 0 0 4px;
-}
-
-.admin-setup-dismiss {
-  flex-shrink: 0;
 }
 
 .admin-setup-steps {
@@ -14542,4 +14028,85 @@ watch([activeTab, usersHasMore, usersSentinelRef], () => {
 .admin-booking-actions .btn {
   min-height: var(--touch-min);
 }
+
+.admin-page {
+  padding: max(16px, env(safe-area-inset-top)) var(--page-padding-x) max(36px, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+.admin-top-bar { padding-top: 0; margin-bottom: 16px; }
+.admin-top-actions { flex-shrink: 1; min-width: 0; max-width: 100%; }
+.admin-top-actions .btn { font-size: 14px; flex-shrink: 1; border-radius: 12px; }
+.admin-brand-wrap { flex-basis: 150px; }
+.admin-brand-wrap :deep(.brand-text) { font-size: 19px; line-height: 1.5; }
+.admin-nav-title { display: none; }
+.admin-tab-wrap .admin-nav-item { border-radius: 12px; font-size: 14px; min-height: 46px; }
+.admin-nav-item.active { color: white; background: var(--action-fill); border-color: var(--action-fill); }
+.admin-page > .admin-section:not(.admin-calendar-tab, .admin-drawer-section) {
+  background: var(--color-surface-elevated);
+  padding: clamp(12px, 2vw, 24px);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--color-border);
+}
+.admin-section-head h3 { font-size: clamp(17px, 1.6vw, 21px); }
+.admin-setup-wizard { border-radius: var(--radius-card); margin-bottom: 20px; }
+.admin-setup-step-label { flex: 1 1 130px; }
+.admin-item > * { min-width: 0; }
+.admin-item .row { max-width: 100%; flex-wrap: wrap; }
+.admin-page :is(input, select, textarea) { min-width: 0; max-width: 100%; }
+.admin-page .admin-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); }
+@media (max-width: 640px) {
+  .admin-setup-step { padding: 10px; gap: 8px; font-size: 14px; }
+  .admin-setup-go { min-width: 0; padding-inline: 10px; }
+  .admin-tab-wrap { position: sticky; top: -1px; background: var(--color-background); z-index: var(--z-sticky); }
+  .admin-nav { padding-block: 8px; }
+}
+@media (min-width: 768px) {
+  .admin-setup-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-item { flex-wrap: wrap; }
+}
+@media (min-width: 1200px) {
+  .admin-page {
+    --admin-gutter: max(var(--page-padding-x), calc((100% - var(--sidebar-width) - 1440px) / 2));
+    padding: 24px var(--admin-gutter) 44px calc(var(--sidebar-width) + var(--admin-gutter));
+  }
+  .admin-tab-wrap {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0 auto 0 0;
+    margin: 0;
+    width: var(--sidebar-width);
+    background: var(--color-surface-elevated);
+    border-right: 1px solid var(--color-border);
+    z-index: var(--z-nav);
+  }
+  .admin-nav-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 4px 14px;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .admin-nav-title i { color: var(--action-ink); font-size: 24px; }
+  .admin-nav {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    padding: 0 14px 24px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 2px;
+  }
+  .admin-tab-wrap .admin-nav-item { justify-content: start; padding: 8px 14px; gap: 12px; min-height: 44px; font-size: 15px; }
+  .admin-nav-item:not(.active) { background: transparent; border-color: transparent; color: var(--color-text-secondary); }
+  .admin-nav-item:not(.active):hover { color: var(--action-ink); background: var(--color-primary-light); }
+  .admin-nav-item i { font-size: 20px; }
+  .admin-top-bar { margin-bottom: 24px; }
+}
 </style>
+
+<style scoped src="./adminLayout.css"></style>

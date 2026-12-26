@@ -486,6 +486,8 @@ onBeforeUnmount(() => {
   align-items: stretch;
 }
 .hero-slot { grid-template-columns: 1fr; }
+.prize-main > * { min-width: 0; overflow-wrap: anywhere; }
+.hero > * { min-width: 0; }
 .slot-stage { width: 100%; }
 .hero-points,
 .hero-meta {
@@ -670,7 +672,7 @@ a.spin-cta {
 .egg-stage { width: 100%; }
 .basket-btn {
   display: block;
-  width: min(72vw, 260px);
+  width: min(100%, 260px);
   margin-inline: auto;
   border: 3px solid var(--prize-gold);
   border-radius: 24px;

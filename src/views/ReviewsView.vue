@@ -272,10 +272,6 @@ onUnmounted(() => unlockBodyScroll())
   line-height: 1.35;
 }
 
-.content {
-  padding: 0 var(--page-padding-x) var(--space-4);
-}
-
 .content-alert {
   margin: var(--space-3) 0;
 }
@@ -296,14 +292,14 @@ onUnmounted(() => unlockBodyScroll())
 
 .clip-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, minmax(0,1fr));
   gap: var(--space-2);
   padding: var(--space-2) 0 0;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 480px) {
   .clip-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
     gap: var(--space-3);
   }
 }
@@ -391,7 +387,7 @@ onUnmounted(() => unlockBodyScroll())
   left: 50%;
   transform: translateX(-50%);
   width: 100%;
-  max-width: var(--page-max-width);
+  max-width: 100%;
   z-index: var(--z-overlay);
   background: var(--color-text-primary);
 }
@@ -517,4 +513,8 @@ onUnmounted(() => unlockBodyScroll())
   cursor: pointer;
   min-height: var(--touch-min);
 }
+
+.clip-cell { border-radius: 18px; }
+.clip-play { font-size: 30px; }
+.empty { padding-block: clamp(48px, 10vh, 100px); }
 </style>

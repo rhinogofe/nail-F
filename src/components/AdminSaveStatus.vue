@@ -39,19 +39,31 @@ defineEmits(['retry'])
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  min-height: var(--touch-min);
+  gap: 6px;
+  max-width: 100%;
+  width: fit-content;
+  margin-block: 5px;
+  padding: 5px 10px;
+  min-height: 30px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
   font-size: var(--text-caption);
+  font-weight: 500;
   color: var(--color-text-secondary);
 }
 
+.admin-save-status .ti { font-size: 17px; }
+.admin-save-status-text { overflow-wrap: anywhere; }
+
 .admin-save-status[data-status='saved'] {
-  color: var(--color-success);
+  background: #eaf7f0;
+  color: #21623f;
 }
 
 .admin-save-status[data-status='invalid'],
 .admin-save-status[data-status='error'] {
-  color: var(--color-error);
+  background: #fff1f0;
+  color: #982a36;
 }
 
 .admin-save-status-spin {

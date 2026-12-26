@@ -5,7 +5,7 @@ import { useAuthStore } from '../stores/auth'
 import { useShopStore } from '../stores/shop'
 import { useUiSettingsStore } from '../stores/uiSettings'
 import api from '../api/axios'
-import defaultShopImage from '../assets/S__22888451.jpg'
+import SalonCover from '../components/SalonCover.vue'
 import { useMobileKeyboardViewport } from '../composables/useMobileKeyboardViewport'
 
 const route = useRoute()
@@ -33,8 +33,7 @@ const {
 } = useMobileKeyboardViewport()
 
 const shopSlug = computed(() => route.params.shopSlug || shopStore.slug || 'default')
-const logoSrc = computed(() => ui.logoUrl || defaultShopImage)
-const heroSrc = computed(() => ui.heroImageUrl || defaultShopImage)
+const logoFailed = ref(false)
 const displayName = computed(() => {
   const main = ui.brandMain
   const accent = ui.brandAccent
@@ -172,12 +171,13 @@ async function loginWithPhone() {
   >
     <section class="card login-card login-pretty">
       <div v-if="!inAppBrowser" class="login-hero-wrap">
-        <img :src="heroSrc" :alt="`ภาพปก ${displayName}`" class="login-hero-image" />
+        <SalonCover :src="ui.heroImageUrl" :alt="`ภาพปก ${displayName}`" class="login-hero-image" />
       </div>
       <div class="login-body">
         <div class="brand-row" :class="{ 'brand-row--in-app': inAppBrowser }">
           <div class="brand-icon">
-            <img :src="logoSrc" :alt="`โลโก้ ${displayName}`" class="brand-logo-image" />
+            <img v-if="ui.logoUrl && !logoFailed" :src="ui.logoUrl" @error="logoFailed = true" :alt="`โลโก้ ${displayName}`" class="brand-logo-image" />
+            <i v-else class="ti ti-flower" aria-hidden="true"></i>
           </div>
           <div class="login-brand-copy">
             <h1 class="login-brand-title">
@@ -202,6 +202,7 @@ async function loginWithPhone() {
           </div>
         </div>
         <form v-else class="login-form" @submit.prevent="loginWithPhone" @focusin="scrollFieldIntoView">
+          <h2 class="login-title">เข้าสู่ระบบ</h2>
           <label class="field">
             <i class="ti ti-user field-icon" aria-hidden="true"></i>
             <input
@@ -227,7 +228,7 @@ async function loginWithPhone() {
             />
           </label>
           <p class="login-hint">
-           ลูกค้าใหม่กรอกชื่อและเบอร์โทรล็อกอินได้เลยไม่ต้องสมัคร · บัญชีเดิมใช้ชื่อ-เบอร์โทรที่ล็อกอินครั้งแรก
+            ลูกค้าใหม่ใช้ชื่อและเบอร์โทรได้ทันที หากเคยจองแล้ว ใช้ชื่อและเบอร์เดิม
           </p>
           <button type="button" class="login-forgot-btn" @click="openForgotNames">
             ลืมชื่อผู้จอง?
@@ -287,7 +288,7 @@ async function loginWithPhone() {
               </span>
               <span class="login-register-text">
                 <strong>สมัครร้านค้า</strong>
-                <small>เปิดร้านใหม่ · ตั้งค่า UI · เริ่มรับจอง</small>
+                <small>เปิดร้านใหม่และเริ่มรับจองออนไลน์</small>
               </span>
               <i class="ti ti-chevron-right login-register-arrow" aria-hidden="true"></i>
             </RouterLink>
@@ -567,5 +568,30 @@ async function loginWithPhone() {
   min-height: 36px;
   padding: 0 12px;
   font-size: var(--text-caption);
+}
+
+.login-card { max-width: 480px; margin-block: auto; box-shadow: var(--shadow-lg); }
+.login-hero-wrap { aspect-ratio: 2.2; }
+.login-hero-wrap::after { background: linear-gradient(transparent 65%, #46153333); }
+.brand-row { align-items: center; margin-top: 0; }
+.brand-icon { color: var(--action-ink); background: var(--color-primary-light); font-size: 30px; width: 54px; height: 54px; }
+.login-brand-title { overflow-wrap: anywhere; }
+.login-brand-accent, .login-forgot-btn { color: var(--action-ink); }
+.login-title { margin: 0; font-size: 18px; }
+.login-body, .login-form { grid-template-columns: minmax(0, 1fr); }
+.login-form .field { min-height: 50px; }
+.login-divider { margin: 2px 0; }
+.login-forgot-btn { min-height: 40px; }
+.login-hint { line-height: 1.65; }
+@media (min-width: 800px) {
+  .login-page:not(.login-page--in-app, .login-page--keyboard) .login-card {
+    max-width: 980px;
+    grid-template-columns: minmax(0, 1fr) minmax(400px, 1.1fr);
+    gap: 0;
+  }
+  .login-hero-wrap { aspect-ratio: auto; }
+  .login-hero-image { position: absolute; inset: 0; }
+  .login-body { padding: clamp(28px, 3.4vw, 48px); align-self: center; }
+  .login-title { font-size: 22px; }
 }
 </style>
